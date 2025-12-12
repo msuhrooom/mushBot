@@ -5,37 +5,38 @@ import logging
 log = logging.getLogger(__name__)
 
 
-def _patch(cls) -> None:
-    """Patch a DiscordVoiceWebSocket class to fall back to supported modes."""
-    if not hasattr(cls, "initial_connection"):
+def _patch_gateway() -> None:
+    """Patch DiscordVoiceWebSocket.initial_connection to fall back to supported modes."""
+    try:
+        from discord.gateway import DiscordVoiceWebSocket  # type: ignore
+    except Exception as exc:  # noqa: BLE001
+        log.debug("Voice gateway patch skipped: %s", exc)
         return
-    original = cls.initial_connection
+
+    if getattr(DiscordVoiceWebSocket, "_mode_patch_applied", False):
+        return
+
+    original = DiscordVoiceWebSocket.initial_connection
 
     async def initial_connection(self, data):
         if not data.get("modes"):
             data = dict(data)
-            data["modes"] = list(getattr(self._connection, "supported_modes", ()))
+            modes = list(getattr(self._connection, "supported_modes", ()))
+            if not modes:
+                # Force a sane default if the client reports none
+                modes = ["xsalsa20_poly1305"]
+            data["modes"] = modes
             log.warning(
                 "Voice gateway returned no modes; using fallback supported modes: %s",
-                ", ".join(data["modes"]),
+                ", ".join(modes),
             )
         return await original(self, data)
 
-    cls.initial_connection = initial_connection
+    DiscordVoiceWebSocket.initial_connection = initial_connection
+    DiscordVoiceWebSocket._mode_patch_applied = True
+    log.info("Patched DiscordVoiceWebSocket for empty mode fallback.")
 
 
 def ensure_voice_modes_fallback() -> None:
-    """Apply the fallback patch to voice websocket classes."""
-    try:
-        from discord.gateway import DiscordVoiceWebSocket as GWVoiceWS
-
-        _patch(GWVoiceWS)
-    except Exception as exc:  # noqa: BLE001
-        log.debug("Voice gateway patch skipped: %s", exc)
-
-    try:
-        from discord.voice_client import DiscordVoiceWebSocket as VCVoiceWS
-
-        _patch(VCVoiceWS)
-    except Exception as exc:  # noqa: BLE001
-        log.debug("Voice client patch skipped: %s", exc)
+    """Apply the fallback patch to the Discord voice gateway websocket."""
+    _patch_gateway()
