@@ -7,6 +7,7 @@ from discord.ext import commands
 from discord.sinks import WaveSink
 from pydub import AudioSegment, silence
 import speech_recognition as sr
+from pydub import AudioSegment
 
 from services.ai_engine import ai
 from services.language_manager import lang_manager
@@ -141,7 +142,7 @@ class VoiceChatCog(commands.Cog):
         if not vc or not vc.is_connected():
             return
         
-        # Record for 5 seconds to capture the full sentence
+        # Record for 10 seconds to capture the full sentence
         vc.start_recording(
             WaveSink(),
             self.on_full_sentence,
@@ -150,9 +151,9 @@ class VoiceChatCog(commands.Cog):
             lang,
         )
         
-        # Auto-stop after 5 seconds
+        # Auto-stop after 10 seconds
         async def auto_stop():
-            await asyncio.sleep(5)
+            await asyncio.sleep(6)
             if vc.is_connected() and vc.recording:
                 vc.stop_recording()
         
@@ -166,14 +167,37 @@ class VoiceChatCog(commands.Cog):
 
         audio = sink.audio_data.get(user_id)
         if not audio:
+            print(f"[VC] No audio data for user {user_id}")
             # Restart listening loop
             if vc and vc.is_connected():
                 await self._restart_listening(vc, channel)
             return
         
+        # Convert raw audio data to proper WAV (same as wake word detection)
+        
+        audio_bytes = audio.file.getvalue()
+        print(f"[VC] Full sentence - User {user_id}: {len(audio_bytes)} bytes")
+        
+        if len(audio_bytes) == 0:
+            print(f"[VC] Skipping empty full sentence audio")
+            if vc and vc.is_connected():
+                await self._restart_listening(vc, channel)
+            return
+        
+        # Create AudioSegment from raw PCM data
+        audio_segment = AudioSegment(
+            data=audio_bytes,
+            sample_width=2,  # 16-bit = 2 bytes
+            frame_rate=48000,  # Discord's sample rate
+            channels=2  # Stereo
+        )
+        
+        print(f"[VC] Full sentence audio: {len(audio_segment)}ms")
+        
+        # Export to proper WAV file
         wav = f"full_{user_id}.wav"
-        with open(wav, "wb") as f:
-            f.write(audio.file.getvalue())
+        audio_segment.export(wav, format="wav")
+        print(f"[VC] Exported full sentence to {wav}")
 
         try:
             with sr.AudioFile(wav) as source:
@@ -183,12 +207,8 @@ class VoiceChatCog(commands.Cog):
             language_code = "zh-CN" if lang == "zh" else "en-US"
             text = recognizer.recognize_google(audio_data, language=language_code)
             
-            # 🟢 SECOND message (after long sentence)
-            await channel.send(f"🍄 菇菇听到: {text}")
-
-            # Optional: AI reply
-            reply = ai.reply(user_id, text)
-            await channel.send(f"<@{user_id}> {reply}")
+            # Send only what was heard
+            await channel.send(f"🍄 菇菇听到<@{user_id}>说：{text}")
         except sr.UnknownValueError:
             await channel.send("🥺 菇菇没听清，再说一次好不好～")
         except Exception as e:
