@@ -1,0 +1,11 @@
+# Environment & virtualenv
+.env
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Editor / OS junk
+.DS_Store
