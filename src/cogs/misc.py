@@ -18,3 +18,34 @@ class MiscCog(commands.Cog):
     @commands.command(name="about")
     async def about(self, ctx: commands.Context) -> None:
         await ctx.send("Simple Discord bot scaffold with music, language, and AI placeholders.")
+
+    @commands.command(name="voicetest", aliases=["vtest"])
+    async def voice_test(self, ctx: commands.Context) -> None:
+        """Minimal voice connect test (no recording/playback)."""
+        if not ctx.author.voice or not ctx.author.voice.channel:
+            await ctx.send("Join a voice channel first.")
+            return
+
+        channel = ctx.author.voice.channel
+        vc = ctx.voice_client
+
+        if vc and vc.channel.id != channel.id:
+            await vc.move_to(channel)
+        elif not vc:
+            try:
+                vc = await channel.connect()
+            except Exception as exc:  # noqa: BLE001
+                await ctx.send(f"Voice connect failed: {type(exc).__name__}: {exc}")
+                return
+
+        if not vc or not vc.is_connected():
+            await ctx.send("Voice connect failed: not connected.")
+            return
+
+        endpoint = getattr(vc, "endpoint", None)
+        sid = getattr(vc, "session_id", None)
+        await ctx.send(
+            f"Voice connected to {channel.name}. "
+            f"Endpoint: {endpoint or 'unknown'}; session: {sid or 'n/a'}; "
+            f"latency: {vc.latency*1000:.1f} ms"
+        )

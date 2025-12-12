@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 
 echo "========================================"
 echo "🚀 Starting Discord Bot VPS Setup"
@@ -26,8 +27,8 @@ source venv/bin/activate
 
 # --- Install Python dependencies ---
 echo "📦 Installing Python dependencies from requirements.txt..."
-python -m pip install -U pip
-python -m pip install -r src/requirements.txt
+venv/bin/python -m pip install -U pip
+venv/bin/python -m pip install -r src/requirements.txt
 
 # --- Install PM2 ---
 echo "🛠 Installing PM2 (Node.js required)..."
