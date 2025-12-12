@@ -14,7 +14,7 @@ def create_bot(cfg) -> commands.Bot:
     """Create and configure the bot instance."""
     intents = discord.Intents.default()
     intents.message_content = True
-    bot = commands.Bot(command_prefix=cfg.prefix, intents=intents)
+    bot = commands.Bot(command_prefix=cfg.prefix, intents=intents, help_command=None)
     return bot
 
 
