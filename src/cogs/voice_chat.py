@@ -1,6 +1,7 @@
 """Voice chat listener that records and responds to triggers."""
 
 import os
+import asyncio
 import discord
 from discord.ext import commands
 from discord.sinks import WaveSink
@@ -9,7 +10,9 @@ import speech_recognition as sr
 
 from services.ai_engine import ai
 from services.language_manager import lang_manager
+from services.wake_word import detect_wake_word
 
+RECORD_SECONDS = 1.5
 
 class VoiceChatCog(commands.Cog):
     def __init__(self, bot: commands.Bot, cfg=None):
@@ -19,91 +22,200 @@ class VoiceChatCog(commands.Cog):
 
     @commands.command(name="vc_ready")
     async def vc_ready(self, ctx: commands.Context) -> None:
-        """Start listening for 'mush …' or '菇菇 …' in the voice channel."""
+        """Start listening for 'mush …' or '菇菇 …'."""
         if not ctx.author.voice:
             await ctx.send("Join a voice channel first.")
             return
 
         channel = ctx.author.voice.channel
-        vc = ctx.voice_client
-        if vc:
+        vc: discord.VoiceClient | None = ctx.voice_client
+
+        # Connect or move
+        if vc and vc.is_connected():
             if vc.channel.id != channel.id:
                 await vc.move_to(channel)
         else:
             try:
                 vc = await channel.connect()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 await ctx.send(f"Voice connection failed: {exc}")
                 return
 
         if not vc or not vc.is_connected():
-            await ctx.send("Voice connection failed: not connected.")
+            await ctx.send("Voice connection failed.")
+            return
+
+        # 🔴 PY-CORD FIX: use vc.recording (bool), NOT is_recording()
+        if vc.recording:
+            await ctx.send("Already listening.")
             return
 
         self.connections[ctx.guild.id] = vc
-        vc.start_recording(WaveSink(), self.on_voice_done, ctx.channel)
-        await ctx.send("Listening! Say 'mush …' for English or '菇菇 …' for Chinese.")
+
+        vc.start_recording(
+            WaveSink(),
+            self.on_voice_done,
+            ctx.channel,
+        )
+
+        # Auto-stop so callback fires
+        async def auto_stop():
+            await asyncio.sleep(RECORD_SECONDS)
+            if vc.is_connected() and vc.recording:
+                vc.stop_recording()
+
+        self.bot.loop.create_task(auto_stop())
+
+        await ctx.send("Listening! Say 'mush …' (EN) or '菇菇 …' (中文).")
 
     @commands.command(name="vc_stop")
     async def vc_stop(self, ctx: commands.Context) -> None:
         """Stop listening."""
         vc = self.connections.pop(ctx.guild.id, None)
-        if vc:
+
+        if vc and vc.is_connected() and vc.recording:
             vc.stop_recording()
             await ctx.send("Stopped listening.")
+        else:
+            await ctx.send("Not currently listening.")
 
-    async def on_voice_done(
-        self, sink: discord.sinks.WaveSink, channel: discord.TextChannel, *args
-    ):
-        """Handle recorded audio, detect trigger, and respond via AI."""
-        recognizer = sr.Recognizer()
+    async def on_voice_done(self, sink, channel):
+        """Process wake word detection and continue listening."""
+        guild_id = channel.guild.id
+        vc = self.connections.get(guild_id)
+        
+        print(f"[VC] on_voice_done: {len(sink.audio_data)} users")
+        
+        wake_word_detected = False
         for user_id, audio in sink.audio_data.items():
-            filename = f"{user_id}.wav"
-            with open(filename, "wb") as f:
-                f.write(audio.file.getvalue())
-
-            seg = AudioSegment.from_wav(filename)
-            chunks = silence.split_on_silence(
-                seg,
-                min_silence_len=1000,
-                silence_thresh=seg.dBFS - 14,
-                keep_silence=100,
-            )
-            os.remove(filename)
-            if not chunks:
+            audio_bytes = audio.file.getvalue()
+            print(f"[VC] User {user_id}: {len(audio_bytes)} bytes")
+            
+            if len(audio_bytes) == 0:
+                print(f"[VC] Skipping empty audio for user {user_id}")
                 continue
+            
+            # Convert raw audio data to proper WAV
+            # Discord outputs: 48kHz, 2 channels (stereo), 16-bit PCM
+            from pydub import AudioSegment
+            import io
+            
+            # Create AudioSegment from raw PCM data
+            audio_segment = AudioSegment(
+                data=audio_bytes,
+                sample_width=2,  # 16-bit = 2 bytes
+                frame_rate=48000,  # Discord's sample rate
+                channels=2  # Stereo
+            )
+            
+            print(f"[VC] Audio segment: {len(audio_segment)}ms")
+            
+            # Export to proper WAV file
+            wav = f"wake_{user_id}.wav"
+            audio_segment.export(wav, format="wav")
+            print(f"[VC] Exported to {wav}")
 
-            first_chunk = chunks[0]
-            chunk_file = f"chunk_{user_id}.wav"
-            first_chunk.export(chunk_file, format="wav")
+            lang = detect_wake_word(wav)
+            if os.path.exists(wav):
+                os.remove(wav)
 
-            with sr.AudioFile(chunk_file) as source:
+            if lang:
+                wake_word_detected = True
+                # 🟢 Wake-word feedback (ONLY here)
+                if lang == "zh":
+                    await channel.send("🍄 菇菇听到啦，你有什么事呀～")
+                else:
+                    await channel.send("🍄 Mush heard you, what's up?")
+
+                # Now record the long sentence
+                await self._record_full_sentence(user_id, lang, channel, vc)
+                break
+        
+        # Continue listening if connected and not processing full sentence
+        if vc and vc.is_connected() and not wake_word_detected:
+            await self._restart_listening(vc, channel)
+
+    
+    async def _record_full_sentence(self, user_id, lang, channel, vc):
+        """Record a longer audio segment after wake word is detected."""
+        if not vc or not vc.is_connected():
+            return
+        
+        # Record for 5 seconds to capture the full sentence
+        vc.start_recording(
+            WaveSink(),
+            self.on_full_sentence,
+            channel,
+            user_id,
+            lang,
+        )
+        
+        # Auto-stop after 5 seconds
+        async def auto_stop():
+            await asyncio.sleep(5)
+            if vc.is_connected() and vc.recording:
+                vc.stop_recording()
+        
+        self.bot.loop.create_task(auto_stop())
+    
+    async def on_full_sentence(self, sink, channel, user_id, lang):
+        """Process the full sentence after wake word."""
+        guild_id = channel.guild.id
+        vc = self.connections.get(guild_id)
+        recognizer = sr.Recognizer()
+
+        audio = sink.audio_data.get(user_id)
+        if not audio:
+            # Restart listening loop
+            if vc and vc.is_connected():
+                await self._restart_listening(vc, channel)
+            return
+        
+        wav = f"full_{user_id}.wav"
+        with open(wav, "wb") as f:
+            f.write(audio.file.getvalue())
+
+        try:
+            with sr.AudioFile(wav) as source:
                 audio_data = recognizer.record(source)
 
-            try:
-                transcript = recognizer.recognize_google(audio_data, language="en-US")
-            except sr.UnknownValueError:
-                os.remove(chunk_file)
-                continue
-            finally:
-                if os.path.exists(chunk_file):
-                    os.remove(chunk_file)
+            # Use language detected from wake word
+            language_code = "zh-CN" if lang == "zh" else "en-US"
+            text = recognizer.recognize_google(audio_data, language=language_code)
+            
+            # 🟢 SECOND message (after long sentence)
+            await channel.send(f"🍄 菇菇听到: {text}")
 
-            await channel.send(f"菇菇听到有人说：“{transcript}”")
-
-            lower = transcript.lower().strip()
-            if lower.startswith(("mush", "菇菇", "gugu")):
-                trigger, *rest = lower.split(maxsplit=1)
-                query = rest[0] if rest else ""
-                lang = "zh" if trigger in ("菇菇", "gugu") else "en"
-                lang_manager.set(user_id, lang)
-                if lang == "zh":
-                    try:
-                        transcript = recognizer.recognize_google(
-                            audio_data, language="zh-CN"
-                        )
-                        query = transcript[len(trigger) :].strip()
-                    except sr.UnknownValueError:
-                        pass
-                reply = ai.reply(user_id, query)
-                await channel.send(f"<@{user_id}>: {reply}")
+            # Optional: AI reply
+            reply = ai.reply(user_id, text)
+            await channel.send(f"<@{user_id}> {reply}")
+        except sr.UnknownValueError:
+            await channel.send("🥺 菇菇没听清，再说一次好不好～")
+        except Exception as e:
+            await channel.send(f"Error: {e}")
+        finally:
+            if os.path.exists(wav):
+                os.remove(wav)
+            
+            # Restart listening loop
+            if vc and vc.is_connected():
+                await self._restart_listening(vc, channel)
+    
+    async def _restart_listening(self, vc, channel):
+        """Restart the continuous listening loop."""
+        if not vc or not vc.is_connected():
+            return
+        
+        vc.start_recording(
+            WaveSink(),
+            self.on_voice_done,
+            channel,
+        )
+        
+        # Auto-stop so callback fires
+        async def auto_stop():
+            await asyncio.sleep(RECORD_SECONDS)
+            if vc.is_connected() and vc.recording:
+                vc.stop_recording()
+        
+        self.bot.loop.create_task(auto_stop())
