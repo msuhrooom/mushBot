@@ -9,7 +9,7 @@ ZH_MODEL = Model("models/vosk-model-small-cn-0.22")
 
 WAKE_WORDS = {
     "en": ["mush", "mesh", "much", "marsh"],
-    "zh": ["菇菇", "gugu", "gu gu", "姑姑", "咕咕", "无辜", "googoo", "kuku", "goo goo"],
+    "zh": ["菇菇", "gugu", "gu gu", "姑姑", "咕咕", "无辜", "Google", "kuku", "goo goo", "哥哥", "刚刚"],
 }
 
 
