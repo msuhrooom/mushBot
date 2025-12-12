@@ -8,7 +8,9 @@ from typing import Deque, Dict
 @dataclass
 class Track:
     title: str
-    url: str | None = None
+    stream_url: str
+    webpage_url: str | None = None
+    duration: int | None = None
 
 
 class Player:
