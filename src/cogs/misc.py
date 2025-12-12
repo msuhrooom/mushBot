@@ -18,6 +18,38 @@ class MiscCog(commands.Cog):
     @commands.command(name="about")
     async def about(self, ctx: commands.Context) -> None:
         await ctx.send("Simple Discord bot scaffold with music, language, and AI placeholders.")
+    
+    @commands.command(name="help")
+    async def help_command(self, ctx: commands.Context) -> None:
+        """Show all available commands."""
+        help_text = """
+**🍄 Mush Bot Commands**
+
+**🎵 Music Commands**
+`!play <URL or search>` - Play a YouTube song or playlist
+`!queue` or `!q` - Show current queue
+`!skip` - Skip current song
+`!jump <index>` - Jump to song at index in queue
+`!remove <index>` - Remove song at index from queue
+`!loop` - Toggle loop mode for current song
+`!stop` - Stop and clear queue
+`!join` - Join your voice channel
+`!leave` - Leave voice channel
+
+**🎤 Voice Chat Commands**
+`!vc_ready` - Start listening (or auto-starts when bot joins)
+`!vc_stop` - Stop listening
+Say "mush" (EN) or "菇菇" (ZH) to trigger voice recognition
+
+**🤖 AI Commands**
+`!ai <prompt>` - Chat with AI
+
+**🌍 Other Commands**
+`!hello` - Greet the bot
+`!about` - About this bot
+`!help` - Show this message
+        """
+        await ctx.send(help_text)
 
     @commands.command(name="voicetest", aliases=["vtest"])
     async def voice_test(self, ctx: commands.Context) -> None:

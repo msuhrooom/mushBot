@@ -20,7 +20,56 @@ class VoiceChatCog(commands.Cog):
         self.bot = bot
         self.cfg = cfg
         self.connections: dict[int, discord.VoiceClient] = {}
+        self.auto_listen_guilds: set[int] = set()  # Guilds with auto-listen enabled
 
+    @commands.Cog.listener()
+    async def on_voice_state_update(self, member, before, after):
+        """Auto-start listening when bot joins a voice channel."""
+        # Check if the bot joined a voice channel
+        if member.id != self.bot.user.id:
+            return
+        
+        # Bot joined a channel
+        if after.channel and not before.channel:
+            guild_id = after.channel.guild.id
+            vc = member.guild.voice_client
+            
+            if vc and vc.is_connected() and not vc.recording:
+                # Find a text channel to send messages to
+                text_channel = None
+                for channel in member.guild.text_channels:
+                    if channel.permissions_for(member.guild.me).send_messages:
+                        text_channel = channel
+                        break
+                
+                if text_channel:
+                    await self._start_listening(vc, text_channel)
+                    await text_channel.send("🍄 菇菇开始听啦！Say 'mush …' (EN) or '菇菇 …' (中文)")
+    
+    async def _start_listening(self, vc, channel):
+        """Start the listening loop."""
+        if not vc or not vc.is_connected():
+            return
+        
+        if vc.recording:
+            return
+        
+        self.connections[channel.guild.id] = vc
+        
+        vc.start_recording(
+            WaveSink(),
+            self.on_voice_done,
+            channel,
+        )
+        
+        # Auto-stop so callback fires
+        async def auto_stop():
+            await asyncio.sleep(RECORD_SECONDS)
+            if vc.is_connected() and vc.recording:
+                vc.stop_recording()
+        
+        self.bot.loop.create_task(auto_stop())
+    
     @commands.command(name="vc_ready")
     async def vc_ready(self, ctx: commands.Context) -> None:
         """Start listening for 'mush …' or '菇菇 …'."""
@@ -51,23 +100,8 @@ class VoiceChatCog(commands.Cog):
             await ctx.send("Already listening.")
             return
 
-        self.connections[ctx.guild.id] = vc
-
-        vc.start_recording(
-            WaveSink(),
-            self.on_voice_done,
-            ctx.channel,
-        )
-
-        # Auto-stop so callback fires
-        async def auto_stop():
-            await asyncio.sleep(RECORD_SECONDS)
-            if vc.is_connected() and vc.recording:
-                vc.stop_recording()
-
-        self.bot.loop.create_task(auto_stop())
-
-        await ctx.send("Listening! Say 'mush …' (EN) or '菇菇 …' (中文).")
+        await self._start_listening(vc, ctx.channel)
+        await ctx.send("🍄 菇菇开始听啦！Say 'mush …' (EN) or '菇菇 …' (中文)")
 
     @commands.command(name="vc_stop")
     async def vc_stop(self, ctx: commands.Context) -> None:
