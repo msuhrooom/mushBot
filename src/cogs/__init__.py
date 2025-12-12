@@ -10,7 +10,6 @@ from .misc import MiscCog
 from .music import MusicCog
 from .voice_chat import VoiceChatCog
 
-
 async def register_cogs(bot: commands.Bot, cfg: Config) -> None:
     """Register all cogs with the bot."""
     for cog in _build_cogs(bot, cfg):

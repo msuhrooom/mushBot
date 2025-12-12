@@ -8,7 +8,6 @@ from discord.ext import commands
 from config import load_config
 from cogs import register_cogs
 from utils.logger import setup_logging
-from utils.voice_patch import ensure_voice_modes_fallback
 
 
 def create_bot(cfg) -> commands.Bot:
@@ -22,7 +21,6 @@ def create_bot(cfg) -> commands.Bot:
 async def main() -> None:
     cfg = load_config()
     setup_logging()
-    ensure_voice_modes_fallback()
     bot = create_bot(cfg)
     await register_cogs(bot, cfg)
     logging.info("Starting bot with prefix '%s'", cfg.prefix)
