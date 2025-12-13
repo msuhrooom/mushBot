@@ -9,7 +9,6 @@ from pydub import AudioSegment, silence
 import speech_recognition as sr
 from pydub import AudioSegment
 
-from services.ai_engine import ai
 from services.language_manager import lang_manager
 from services.wake_word import detect_wake_word
 
@@ -21,6 +20,7 @@ class VoiceChatCog(commands.Cog):
         self.cfg = cfg
         self.connections: dict[int, discord.VoiceClient] = {}
         self.auto_listen_guilds: set[int] = set()  # Guilds with auto-listen enabled
+        self.ai_cog = None  # Will be set after bot starts
 
     @commands.Cog.listener()
     async def on_voice_state_update(self, member, before, after):
@@ -241,8 +241,27 @@ class VoiceChatCog(commands.Cog):
             language_code = "zh-CN" if lang == "zh" else "en-US"
             text = recognizer.recognize_google(audio_data, language=language_code)
             
-            # Send only what was heard
+            # Send what was heard
             await channel.send(f"🍄 菇菇听到<@{user_id}>说：{text}")
+            
+            # Generate AI response using AI chat cog (with session memory)
+            try:
+                # Get AI chat cog if not already cached
+                if not self.ai_cog:
+                    self.ai_cog = self.bot.get_cog('AIChatCog')
+                
+                if self.ai_cog:
+                    session = self.ai_cog.sessions.get_session(user_id)
+                    ai_reply = self.ai_cog.engine.generate_reply(text, session=session)
+                    self.ai_cog.sessions.save_session(user_id, session)
+                    await channel.send(f"🍄 {ai_reply}")
+                else:
+                    await channel.send("🥺 AI cog not loaded...")
+            except Exception as ai_error:
+                import traceback
+                print(f"[VC] AI error: {ai_error}")
+                print(traceback.format_exc())
+                await channel.send("🥺 菇菇脑子短路了...")
         except sr.UnknownValueError:
             await channel.send("🥺 菇菇没听清，再说一次好不好～")
         except Exception as e:
