@@ -41,7 +41,7 @@ class MiscCog(commands.Cog):
 `!vc_stop` - Stop listening
 Say "mush" (EN) or "菇菇" (ZH) to trigger voice recognition
 
-**🤖 AI Commands**
+**🤖 AI Commands (DeepSeek)**
 `!ai <prompt>` - Chat with AI
 
 **🌍 Other Commands**
