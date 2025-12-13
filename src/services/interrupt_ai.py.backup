@@ -1,0 +1,262 @@
+"""插话 AI 服务 - 生成简短、克制的回复"""
+
+import os
+import httpx
+import random
+import re
+
+
+class InterruptAI:
+    def __init__(self):
+        """初始化 AI 客户端"""
+        self.api_key = os.getenv("DEEPSEEK_API_KEY")
+        if not self.api_key:
+            print("Warning: DEEPSEEK_API_KEY not set, interrupt will use fallback")
+            self.api_key = None
+        
+        self.base_url = "https://api.deepseek.com/v1/chat/completions"
+        
+        # 口癖列表
+        self.SPEECH_TICS = [
+            "（",
+            "喵",
+            "。。",
+            "orz",
+            "哇哈哈",
+        ]
+        
+        # 单个问号反应的触发词（表示困惑/抽象）
+        self.CONFUSION_TRIGGERS = [
+            "什么", "啥", "这", "怎么", "居然", "何意味",
+            "离谱", "绝", "牛逼", "卧槽", "哈哈", "我擦"
+        ]
+        
+        # System prompt - 定义 bot 的插话风格
+        self.SYSTEM_PROMPT = """你是一个偶尔在群里插话的普通群友。
+
+规则：
+- 只说一句话，不超过 25 字
+- 不要换行
+- 不要问问题（句尾不要问号）
+- 不要解释，不要分析，不要开启新话题
+- 像顺口说一句，不是正式回答
+- 语气随意、轻松，像真人聊天
+- 少用语气词，可以回单个“哦！”
+- 不要自我介绍，不要说"我是"
+- 不要说"让我们"、"咱们"这种号召性的话
+- 可以合适的时候加上感叹号
+
+你的风格：
+- 偶尔吐槽
+- 不装正经
+- 不说教
+- 比较抽象
+- 有点懒散
+- 说话简短
+
+收到的内容是群友最近的 1-3 条消息，你看了之后顺口插一句。"""
+
+    def generate_reply(self, recent_messages: list, is_image: bool = False) -> str:
+        """
+        生成插话回复
+        
+        Args:
+            recent_messages: 最近的 1-3 条消息内容 [(author_name, content), ...]
+            is_image: 是否是回复图片消息
+            
+        Returns:
+            生成的回复文本
+        """
+        # 如果没有 API key，使用 fallback
+        if not self.api_key:
+            return self._fallback_reply(recent_messages, is_image)
+        
+        # 检查是否应该先发"？"
+        should_send_question_mark = self._should_react_with_question(recent_messages)
+        
+        # 构建 prompt
+        prompt = self._build_prompt(recent_messages, is_image)
+        
+        # 调用 AI
+        reply = self._call_ai(prompt)
+        
+        # 后处理：裁剪 + 去除问号
+        reply = self._post_process(reply)
+        
+        # 注入口癖
+        reply = self._inject_speech_tic(reply)
+        
+        # 如果需要，返回 "?" + reply 的组合
+        if should_send_question_mark:
+            return ("?", reply)  # 返回 tuple 表示需要分两条发
+        
+        return reply
+    
+    def _should_react_with_question(self, recent_messages: list) -> bool:
+        """判断是否应该先发一个问号表示困惑"""
+        if not recent_messages:
+            return False
+        
+        # 只看最后一条消息
+        last_msg = recent_messages[-1][1] if len(recent_messages[-1]) > 1 else ""
+        
+        # 检查是否包含困惑触发词
+        has_trigger = any(trigger in last_msg for trigger in self.CONFUSION_TRIGGERS)
+        
+        # 或者消息很短但很抽象
+        is_short_abstract = len(last_msg) < 10 and len(last_msg) > 0
+        
+        # 30% 概率触发
+        if (has_trigger or is_short_abstract) and random.random() < 0.3:
+            return True
+        
+        return False
+    
+    def _build_prompt(self, recent_messages: list, is_image: bool) -> str:
+        """构建 AI prompt"""
+        if is_image:
+            # 图片消息的特殊处理
+            context = "（群友发了一张图片）"
+            if recent_messages and recent_messages[-1][1]:
+                context += f"\n{recent_messages[-1][0]}: {recent_messages[-1][1]}"
+            
+            return f"{context}\n\n随口评价一句（不要分析画面，不要问问题，像扫了一眼顺口说，15字内）："
+        
+        # 普通消息
+        context_lines = []
+        for author, content in recent_messages[-3:]:  # 最多 3 条
+            if content:
+                context_lines.append(f"{author}: {content}")
+        
+        context = "\n".join(context_lines)
+        
+        return f"最近的聊天：\n{context}\n\n（你看到了，顺口插一句）："
+    
+    def _call_ai(self, prompt: str) -> str:
+        """调用 DeepSeek API"""
+        try:
+            headers = {
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json"
+            }
+            
+            data = {
+                "model": "deepseek-chat",
+                "messages": [
+                    {"role": "system", "content": self.SYSTEM_PROMPT},
+                    {"role": "user", "content": prompt}
+                ],
+                "max_tokens": 60,  # 限制输出长度
+                "temperature": 0.9,  # 增加随机性，更自然
+                "top_p": 0.95,
+            }
+            
+            with httpx.Client(timeout=15.0) as client:
+                response = client.post(self.base_url, headers=headers, json=data)
+                response.raise_for_status()
+                result = response.json()
+            
+            reply = result["choices"][0]["message"]["content"]
+            return reply.strip()
+        
+        except Exception as e:
+            print(f"[INTERRUPT_AI] Error: {e}")
+            return self._fallback_reply([], False)
+    
+    def _post_process(self, text: str) -> str:
+        """后处理：裁剪 + 清理"""
+        # 去除首尾空白
+        text = text.strip()
+        
+        # 去除引号（AI 可能会加）
+        text = text.strip('"\'""''')
+        
+        # 去除句尾的问号（但保留单个问号）
+        if len(text) > 1 and text.endswith('?') or text.endswith('？'):
+            text = text[:-1].strip()
+        
+        # 限制长度：25 字
+        if len(text) > 25:
+            # 尝试在标点处截断
+            for i in range(25, 15, -1):
+                if text[i] in '，。！、,. ':
+                    text = text[:i]
+                    break
+            else:
+                text = text[:25]
+        
+        # 去除换行
+        text = text.replace('\n', ' ').replace('\r', '')
+        
+        # 去除多余空格
+        text = ' '.join(text.split())
+        
+        return text
+    
+    def _inject_speech_tic(self, text: str) -> str:
+        """注入口癖（20-30% 概率）"""
+        if random.random() > 0.25:
+            return text
+        
+        tic = random.choice(self.SPEECH_TICS)
+        return text + tic
+    
+    def _fallback_reply(self, recent_messages: list, is_image: bool) -> str:
+        """当 AI 不可用时的 fallback"""
+        if is_image:
+            return random.choice([
+                "何意味",
+                "确实"
+            ])
+        
+        return random.choice([
+            "草",
+            "确实",
+            "哈哈哈哈",
+            "绷不住",
+            "有一说一",
+            "理解不了",
+            "离谱",
+            "好活",
+        ])
+    
+    def generate_mention_reply(self, content: str) -> str:
+        """
+        生成 @bot 的回复
+        
+        Args:
+            content: 用户消息内容
+            
+        Returns:
+            回复文本
+        """
+        if not self.api_key:
+            return "在"
+        
+        # 构建 prompt - 注意这里可以稍微回应一下
+        prompt = f"有人 @ 你说：{content}\n\n（随口回一句，不要正经回答，轻松点，15字内）："
+        
+        reply = self._call_ai(prompt)
+        reply = self._post_process(reply)
+        reply = self._inject_speech_tic(reply)
+        
+        return reply
+    
+    def generate_spam_mention_reply(self) -> str:
+        """
+        生成连续纯@的特殊回复（吐槽）
+        
+        Returns:
+            吐槽文本
+        """
+        return random.choice([
+            "何意味",
+            "？？？",
+            "？",
+            "要干嘛",
+            "这是何意味",
+        ])
+
+
+# 单例
+interrupt_ai = InterruptAI()
