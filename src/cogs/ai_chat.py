@@ -33,7 +33,7 @@ class AIChatCog(commands.Cog):
         self.BASE_INTERRUPT_CHANCE = 0.20  # 基础插话概率：20%
         self.EMPTY_MENTION_THRESHOLD = 3  # 连续纯@达到这个次数触发特殊反应
         self.TRIGGER_KEYWORDS = ['菇菇', '蘑菇', '舞萌', "吗", "怎么", "什么"]  # 触发关键词：必定回复
-        self.tics = ["（", "喵", "！", "哇哈哈"]
+        self.tics = ["（", "！"]
         
         # 玩梗检测关键词
         self.JOKE_KEYWORDS = ['bug', '舞萌', '出勤', '菜']
@@ -487,7 +487,7 @@ class AIChatCog(commands.Cog):
         text = ' '.join(text.split())
         
         # 注入口癖（25% 概率）
-        if random.random() < 0.4:
+        if random.random() < 0.40:
             k = random.choice(self.tics)
             if not text.endswith(k):
                 text = text + k
