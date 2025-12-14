@@ -33,16 +33,13 @@ class AIChatCog(commands.Cog):
         self.BASE_INTERRUPT_CHANCE = 0.20  # 基础插话概率：20%
         self.EMPTY_MENTION_THRESHOLD = 3  # 连续纯@达到这个次数触发特殊反应
         self.TRIGGER_KEYWORDS = ['菇菇', '蘑菇', '舞萌', "吗", "怎么", "什么"]  # 触发关键词：必定回复
-        self.tics = ["（", "喵", "。。", "哇哈哈"]
+        self.tics = ["（", "喵", "！", "哇哈哈"]
         
         # 玩梗检测关键词
         self.JOKE_KEYWORDS = ['bug', '舞萌', '出勤', '菜']
         
         # 被夸/调戏检测关键词
         self.COMPLIMENT_KEYWORDS = ['太强了', '强', '厉害', '牛逼', '大神']
-        
-        # 低能量回应池
-        self.LOW_ENERGY_REPLIES = ["卧槽大神啊", "草", "这", "吓哭了"]
 
     @commands.command(name="ai")
     async def ask(self, ctx: commands.Context, *, prompt: str) -> None:
@@ -82,6 +79,16 @@ class AIChatCog(commands.Cog):
             print(f"[TRIGGER] 检测到触发关键词，必定回复")
             await self._interrupt(message)
             return
+        
+        # 检查一对一对话（75%概率回复）
+        if self._is_one_on_one_conversation(guild_id, message):
+            if random.random() < 0.75:
+                print(f"[TRIGGER] 检测到一对一对话，75%概率触发回复")
+                await self._interrupt(message)
+                return
+            else:
+                print(f"[TRIGGER] 检测到一对一对话，但25%概率未触发")
+                return
         
         # 判断是否考虑插话
         if not self._is_eligible_to_interrupt(guild_id):
@@ -196,6 +203,45 @@ class AIChatCog(commands.Cog):
                 return True
         return False
     
+    def _is_one_on_one_conversation(self, guild_id: int, message: discord.Message) -> bool:
+        """检测是否是用户与bot的一对一对话"""
+        if guild_id not in self.recent_messages:
+            return False
+        
+        recent = self.recent_messages[guild_id]
+        if len(recent) < 3:
+            return False
+        
+        # 获取最近3条非bot消息
+        last_3_messages = recent[-3:]
+        
+        # 检查是否都来自同一个用户
+        user_ids = [msg_data[1] for msg_data in last_3_messages]
+        if len(set(user_ids)) != 1:
+            return False
+        
+        # 这个用户就是当前消息的作者
+        target_user_id = message.author.id
+        if user_ids[0] != target_user_id:
+            return False
+        
+        # 检查bot是否在这期间有回复过
+        # 通过检查 last_reply_time 是否在这些消息的时间范围内
+        state = self.joke_state.get(guild_id)
+        if not state:
+            return False
+        
+        last_reply = state.get('last_reply_time', 0.0)
+        if last_reply == 0.0:
+            return False
+        
+        # 检查bot的回复是否在这3条消息之间
+        oldest_msg_time = last_3_messages[0][0]  # timestamp
+        newest_msg_time = last_3_messages[-1][0]
+        
+        # 如果bot在这段时间内回复过，说明是一对一对话
+        return oldest_msg_time <= last_reply <= newest_msg_time
+    
     def _is_compliment(self, message: discord.Message) -> bool:
         """检测是否为夸赞/调戏"""
         content = message.content.lower()
@@ -273,13 +319,6 @@ class AIChatCog(commands.Cog):
         
         print(f"[INTERRUPT] 准备插话 in guild {guild_id}")
         
-        # 检查是否被夸/调戏 → 直接低能量回应
-        if self._is_compliment(message):
-            reply = random.choice(self.LOW_ENERGY_REPLIES)
-            print(f"[COOLDOWN] 检测到夸赞/调戏，使用低能量回应: {reply}")
-            await message.channel.send(reply)
-            return
-        
         # 检查围绕bot过多 → 沉默
         if state['bot_focus_count'] >= 3:
             print(f"[COOLDOWN] bot_focus_count={state['bot_focus_count']} >= 3，选择沉默")
@@ -289,18 +328,9 @@ class AIChatCog(commands.Cog):
         # 检查玩梗冷却
         forbid_joke = state['cooldown'] > 0
         if forbid_joke:
-            print(f"[COOLDOWN] 玩梗冷却中 (剩余 {state['cooldown']} 次)")
-            # 50% 概率沉默，50% 低能量回应
-            if random.random() < 0.5:
-                print(f"[COOLDOWN] 选择沉默")
-                state['cooldown'] -= 1
-                return
-            else:
-                reply = random.choice(self.LOW_ENERGY_REPLIES)
-                print(f"[COOLDOWN] 使用低能量回应: {reply}")
-                state['cooldown'] -= 1
-                await message.channel.send(reply)
-                return
+            print(f"[COOLDOWN] 玩梗冷却中 (剩余 {state['cooldown']} 次)，选择沉默")
+            state['cooldown'] -= 1
+            return
         
         # 提取最近 1-3 条消息
         recent = self.recent_messages.get(guild_id, [])
@@ -401,14 +431,6 @@ class AIChatCog(commands.Cog):
             print(f"[INTERRUPT] 忽略纯@ from {user_id}")
             return
         
-        # 检查是否被夸/调戏 → 直接低能量回应
-        if self._is_compliment(message):
-            await asyncio.sleep(delay)
-            reply = random.choice(self.LOW_ENERGY_REPLIES)
-            print(f"[COOLDOWN] @ 中检测到夸赞/调戏，使用低能量回应: {reply}")
-            await message.channel.send(reply)
-            return
-        
         # 正常@且有内容，必定回复
         # 延迟回复 (3-8秒)
         print(f"[INTERRUPT] 延迟 {delay:.1f}s 回复 mention")
@@ -465,7 +487,7 @@ class AIChatCog(commands.Cog):
         text = ' '.join(text.split())
         
         # 注入口癖（25% 概率）
-        if random.random() < 0.25:
+        if random.random() < 0.4:
             k = random.choice(self.tics)
             if not text.endswith(k):
                 text = text + k
