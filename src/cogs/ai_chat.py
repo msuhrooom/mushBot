@@ -9,6 +9,12 @@ from discord.ext import commands
 from config import Config
 from services.ai_engine import AIEngine
 from services.session_manager import SessionManager
+from services.mongodb_manager import get_mongodb_manager
+from chat.context.context_builder import ContextBuilder, BotState
+from chat.brain.planner import BrainPlanner, ActionType
+from chat.mood.mood_manager import mood_manager
+from chat.reaction.reaction_selector import ReactionSelector
+from chat.reply.reply_generator import ReplyGenerator, ReplyStyle
 
 
 class AIChatCog(commands.Cog):
@@ -16,15 +22,20 @@ class AIChatCog(commands.Cog):
         self.bot = bot
         self.engine = AIEngine()
         self.sessions = SessionManager(cfg.data_dir)
+        self.mongo = get_mongodb_manager()
+        self.context_builder = ContextBuilder(bot_name="菇菇")
+        self.brain_planner = BrainPlanner()
+        self.reaction_selector = ReactionSelector()
+        self.reply_generator = ReplyGenerator(bot_name="菇菇")
         
-        # 最近消息追踪 (guild_id -> list of (timestamp, user_id, content, has_image, has_link, message))
-        self.recent_messages: dict[int, list] = {}
+        # 最近消息追踪 ((guild_id, channel_id) -> list of (timestamp, user_id, content, has_image, has_link, message))
+        self.recent_messages: dict[tuple[int, int], list] = {}
         
-        # @ 追踪 (guild_id -> (user_id -> list of (timestamp, is_empty_content)))
-        self.recent_mentions: dict[int, dict[int, list]] = {}
+        # @ 追踪 ((guild_id, channel_id) -> (user_id -> list of (timestamp, is_empty_content)))
+        self.recent_mentions: dict[tuple[int, int], dict[int, list]] = {}
         
-        # 玩梗控制状态 (guild_id -> state)
-        self.joke_state: dict[int, dict] = {}  # {recent_joke: bool, cooldown: int, bot_focus_count: int, last_reply_time: float}
+        # 玩梗控制状态 ((guild_id, channel_id) -> state)
+        self.joke_state: dict[tuple[int, int], dict] = {}  # {recent_joke: bool, cooldown: int, bot_focus_count: int, last_reply_time: float}
         
         # 配置
         self.COOLDOWN = 20 
@@ -32,8 +43,11 @@ class AIChatCog(commands.Cog):
         self.MIN_MESSAGES_TO_CONSIDER = 2  # 最少需要2条人类消息
         self.BASE_INTERRUPT_CHANCE = 0.20  # 基础插话概率：20%
         self.EMPTY_MENTION_THRESHOLD = 3  # 连续纯@达到这个次数触发特殊反应
-        self.TRIGGER_KEYWORDS = ['菇菇', '蘑菇', '舞萌', "吗", "怎么", "什么"]  # 触发关键词：必定回复
         self.tics = ["（", "！"]
+        
+        # 新增：回复冷却系统 (15秒) - 按 channel 维度
+        self.REPLY_COOLDOWN_SECONDS = 15
+        self.last_reply_times: dict[tuple[int, int], float] = {}  # (guild_id, channel_id) -> timestamp
         
         # 玩梗检测关键词
         self.JOKE_KEYWORDS = ['bug', '舞萌', '出勤', '菜']
@@ -44,9 +58,9 @@ class AIChatCog(commands.Cog):
     @commands.command(name="ai")
     async def ask(self, ctx: commands.Context, *, prompt: str) -> None:
         """Reply with a simple AI-generated response."""
-        session = self.sessions.get_session(ctx.author.id)
+        session = await self.sessions.get_session_async(ctx.author.id)
         reply = self.engine.generate_reply(prompt, session=session)
-        self.sessions.save_session(ctx.author.id, session)
+        await self.sessions.save_session_async(ctx.author.id, session)
         await ctx.send(reply)
     
     @commands.Cog.listener()
@@ -60,6 +74,9 @@ class AIChatCog(commands.Cog):
         if guild_id == 0:
             return
         
+        channel_id = message.channel.id
+        context_key = (guild_id, channel_id)  # Use (guild, channel) as key
+        
         # 记录消息
         self._record_message(message)
         
@@ -69,37 +86,55 @@ class AIChatCog(commands.Cog):
             return
         
         # 初始化状态
-        self._init_guild_state(guild_id)
+        self._init_channel_state(context_key)
         
         # 更新 bot_focus_count
-        self._update_bot_focus(guild_id, message)
+        self._update_bot_focus(context_key, message)
         
-        # 检查触发关键词（必定回复）
-        if self._has_trigger_keyword(message):
-            print(f"[TRIGGER] 检测到触发关键词，必定回复")
+        # 判断是否考虑插话 (minimum message count check)
+        if not self._is_eligible_to_interrupt(context_key):
+            return
+        
+        # Use Brain Planner to decide if should interrupt
+        recent = self.recent_messages.get(context_key, [])
+        state = self.joke_state[context_key]  # Get state for this channel
+        
+        # Build context for planner
+        mood_state = mood_manager.get_mood_state(guild_id)
+        
+        bot_state = BotState(
+            mood=mood_state.current_mood.value,
+            bot_focus_count=state['bot_focus_count'],
+            last_reply_time=state['last_reply_time'],
+            cooldown_count=state['cooldown'],
+            recent_joke=state['recent_joke']
+        )
+        
+        conv_context = self.context_builder.build_from_message_data(
+            message_data=recent[-10:],
+            bot_state=bot_state,
+            bot_user_id=self.bot.user.id,
+            guild_name=message.guild.name if message.guild else None,
+            channel_name=message.channel.name if hasattr(message.channel, 'name') else None
+        )
+        
+        # Let the brain planner decide
+        decision = await self.brain_planner.decide_action(
+            context=conv_context,
+            is_mentioned=False,  # Already handled above
+            fallback_enabled=True
+        )
+        
+        # Log the decision
+        print(f"[PLANNER] {decision.action.value} - {decision.reasoning} (confidence: {decision.confidence:.1%})")
+        
+        # Handle decision: reply, react, or do nothing
+        if decision.should_reply():
             await self._interrupt(message)
-            return
-        
-        # 检查一对一对话（75%概率回复）
-        if self._is_one_on_one_conversation(guild_id, message):
-            if random.random() < 0.75:
-                print(f"[TRIGGER] 检测到一对一对话，75%概率触发回复")
-                await self._interrupt(message)
-                return
-            else:
-                print(f"[TRIGGER] 检测到一对一对话，但25%概率未触发")
-                return
-        
-        # 判断是否考虑插话
-        if not self._is_eligible_to_interrupt(guild_id):
-            return
-        
-        # 判断是否通过随机概率
-        if not self._roll_interrupt_chance(message):
-            return
-        
-        # 通过所有检查，准备插话
-        await self._interrupt(message)
+        elif decision.should_react():
+            await self._react_to_message(message)
+        else:
+            print(f"[PLANNER] Decided not to respond")
     
     def _should_ignore(self, message: discord.Message) -> bool:
         """判断是否应该忽略这条消息"""
@@ -128,9 +163,24 @@ class AIChatCog(commands.Cog):
     def _record_message(self, message: discord.Message):
         """记录消息到最近消息列表"""
         guild_id = message.guild.id
+        channel_id = message.channel.id
+        context_key = (guild_id, channel_id)
         
-        if guild_id not in self.recent_messages:
-            self.recent_messages[guild_id] = []
+        if context_key not in self.recent_messages:
+            self.recent_messages[context_key] = []
+        
+        # Analyze sentiment and update mood (still guild-wide)
+        sentiment = mood_manager.analyze_message_sentiment(message.content)
+        is_compliment = any(kw in message.content for kw in self.COMPLIMENT_KEYWORDS)
+        is_mention = self.bot.user in message.mentions
+        
+        mood_manager.update_mood(
+            guild_id=guild_id,
+            sentiment=sentiment,
+            is_compliment=is_compliment,
+            is_mention=is_mention,
+            message_length=len(message.content)
+        )
         
         # 检测特征
         has_image = len(message.attachments) > 0 and any(
@@ -139,7 +189,8 @@ class AIChatCog(commands.Cog):
         )
         has_link = 'http://' in message.content or 'https://' in message.content
         
-        # Console log
+        # Console log with channel info
+        channel_name = message.channel.name if hasattr(message.channel, 'name') else str(channel_id)
         content_preview = message.content[:50] + '...' if len(message.content) > 50 else message.content
         features = []
         if has_image:
@@ -147,7 +198,7 @@ class AIChatCog(commands.Cog):
         if has_link:
             features.append('链接')
         feature_str = f" [{', '.join(features)}]" if features else ""
-        print(f"[MSG] {message.author.display_name}: {content_preview}{feature_str}")
+        print(f"[MSG #{channel_name}] {message.author.display_name}: {content_preview}{feature_str}")
         
         # 记录
         msg_data = (
@@ -158,28 +209,41 @@ class AIChatCog(commands.Cog):
             has_link,
             message
         )
-        self.recent_messages[guild_id].append(msg_data)
+        self.recent_messages[context_key].append(msg_data)
         
         # 清理旧消息（保留最近5分钟）
         cutoff = time.time() - (self.RECENT_WINDOW_MINUTES * 60)
-        self.recent_messages[guild_id] = [
-            msg for msg in self.recent_messages[guild_id]
+        self.recent_messages[context_key] = [
+            msg for msg in self.recent_messages[context_key]
             if msg[0] > cutoff
         ]
+        
+        # 保存到 MongoDB
+        if self.mongo.enabled:
+            asyncio.create_task(
+                self.mongo.record_message(
+                    guild_id=guild_id,
+                    user_id=message.author.id,
+                    content=message.content,
+                    has_image=has_image,
+                    has_link=has_link,
+                    message_id=message.id
+                )
+            )
     
-    def _init_guild_state(self, guild_id: int):
+    def _init_channel_state(self, context_key: tuple[int, int]):
         """初始化频道状态"""
-        if guild_id not in self.joke_state:
-            self.joke_state[guild_id] = {
+        if context_key not in self.joke_state:
+            self.joke_state[context_key] = {
                 'recent_joke': False,
                 'cooldown': 0,
                 'bot_focus_count': 0,
                 'last_reply_time': 0.0
             }
     
-    def _update_bot_focus(self, guild_id: int, message: discord.Message):
+    def _update_bot_focus(self, context_key: tuple[int, int], message: discord.Message):
         """更新围绕bot的消息计数"""
-        state = self.joke_state[guild_id]
+        state = self.joke_state[context_key]
         content_lower = message.content.lower()
         
         # 检测消息是否围绕 bot
@@ -195,53 +259,6 @@ class AIChatCog(commands.Cog):
             # 不围绕bot，重置计数
             state['bot_focus_count'] = 0
     
-    def _has_trigger_keyword(self, message: discord.Message) -> bool:
-        """检查消息是否包含触发关键词"""
-        content = message.content.lower()
-        for keyword in self.TRIGGER_KEYWORDS:
-            if keyword in content:
-                return True
-        return False
-    
-    def _is_one_on_one_conversation(self, guild_id: int, message: discord.Message) -> bool:
-        """检测是否是用户与bot的一对一对话"""
-        if guild_id not in self.recent_messages:
-            return False
-        
-        recent = self.recent_messages[guild_id]
-        if len(recent) < 3:
-            return False
-        
-        # 获取最近3条非bot消息
-        last_3_messages = recent[-3:]
-        
-        # 检查是否都来自同一个用户
-        user_ids = [msg_data[1] for msg_data in last_3_messages]
-        if len(set(user_ids)) != 1:
-            return False
-        
-        # 这个用户就是当前消息的作者
-        target_user_id = message.author.id
-        if user_ids[0] != target_user_id:
-            return False
-        
-        # 检查bot是否在这期间有回复过
-        # 通过检查 last_reply_time 是否在这些消息的时间范围内
-        state = self.joke_state.get(guild_id)
-        if not state:
-            return False
-        
-        last_reply = state.get('last_reply_time', 0.0)
-        if last_reply == 0.0:
-            return False
-        
-        # 检查bot的回复是否在这3条消息之间
-        oldest_msg_time = last_3_messages[0][0]  # timestamp
-        newest_msg_time = last_3_messages[-1][0]
-        
-        # 如果bot在这段时间内回复过，说明是一对一对话
-        return oldest_msg_time <= last_reply <= newest_msg_time
-    
     def _is_compliment(self, message: discord.Message) -> bool:
         """检测是否为夸赞/调戏"""
         content = message.content.lower()
@@ -252,13 +269,13 @@ class AIChatCog(commands.Cog):
         reply_lower = reply.lower()
         return any(kw in reply_lower for kw in self.JOKE_KEYWORDS)
     
-    def _is_eligible_to_interrupt(self, guild_id: int) -> bool:
+    def _is_eligible_to_interrupt(self, context_key: tuple[int, int]) -> bool:
         """判断是否有资格考虑插话"""
         # 检查最近消息数量
-        if guild_id not in self.recent_messages:
+        if context_key not in self.recent_messages:
             return False
         
-        recent = self.recent_messages[guild_id]
+        recent = self.recent_messages[context_key]
         if len(recent) < self.MIN_MESSAGES_TO_CONSIDER:
             return False
 
@@ -315,9 +332,20 @@ class AIChatCog(commands.Cog):
     async def _interrupt(self, message: discord.Message):
         """执行插话"""
         guild_id = message.guild.id
-        state = self.joke_state[guild_id]
+        channel_id = message.channel.id
+        context_key = (guild_id, channel_id)
+        state = self.joke_state[context_key]
         
-        print(f"[INTERRUPT] 准备插话 in guild {guild_id}")
+        print(f"[INTERRUPT] 准备插话 in guild {guild_id}, channel {channel_id}")
+        
+        # 检查回复冷却 (10秒) - 按 channel 维度
+        now = time.time()
+        last_reply = self.last_reply_times.get(context_key, 0)
+        cooldown_remaining = self.REPLY_COOLDOWN_SECONDS - (now - last_reply)
+        
+        if cooldown_remaining > 0:
+            print(f"[COOLDOWN] 回复冷却中 (剩余 {cooldown_remaining:.1f}秒)")
+            return
         
         # 检查围绕bot过多 → 沉默
         if state['bot_focus_count'] >= 3:
@@ -326,45 +354,70 @@ class AIChatCog(commands.Cog):
             return
         
         # 检查玩梗冷却
-        forbid_joke = state['cooldown'] > 0
-        if forbid_joke:
+        if state['cooldown'] > 0:
             print(f"[COOLDOWN] 玩梗冷却中 (剩余 {state['cooldown']} 次)，选择沉默")
             state['cooldown'] -= 1
             return
         
-        # 提取最近 1-3 条消息
-        recent = self.recent_messages.get(guild_id, [])
+        # 思考时间 (2-5秒) - 模拟人类反应速度
+        thinking_time = random.uniform(2.0, 5.0)
+        print(f"[THINKING] 思考 {thinking_time:.1f}秒...")
+        await asyncio.sleep(thinking_time)
         
-        # 构建消息上下文
-        context_lines = []
-        for msg_data in recent[-3:]:
-            timestamp, user_id, content, has_image, has_link, msg_obj = msg_data
-            author_name = msg_obj.author.display_name
-            if content:
-                context_lines.append(f"{author_name}: {content}")
+        # 提取最近消息 - 使用 channel 维度
+        recent = self.recent_messages.get(context_key, [])
         
-        # 检测当前消息是否有图片
+        # Get current mood
+        mood_state = mood_manager.get_mood_state(guild_id)
+        
+        # Build rich context using Context Builder
+        bot_state = BotState(
+            mood=mood_state.current_mood.value,
+            bot_focus_count=state['bot_focus_count'],
+            last_reply_time=state['last_reply_time'],
+            cooldown_count=state['cooldown'],
+            recent_joke=state['recent_joke']
+        )
+        
+        conv_context = self.context_builder.build_from_message_data(
+            message_data=recent[-10:],  # Last 10 messages
+            bot_state=bot_state,
+            bot_user_id=self.bot.user.id,
+            guild_name=message.guild.name if message.guild else None,
+            channel_name=message.channel.name if hasattr(message.channel, 'name') else None
+        )
+        
+        # Check if current message has image
         has_image = any(
             att.content_type and att.content_type.startswith('image/')
             for att in message.attachments
         )
         
-        # 构建 prompt（仅针对当前消息做图片提示，不做图片分析）
-        if has_image:
-            context = "（群友发了一张图片）"
-            if context_lines:
-                context += f"\n{context_lines[-1]}"
-            prompt = f"{context}\n\n随口评价一句（不要分析画面，不要问问题，像扫了一眼顺口说，15字内）"
-        else:
-            context = "\n".join(context_lines)
-            prompt = f"最近的聊天：\n{context}\n\n（你看到了，顺口插一句话，像普通群友随意评价，不超过25字，不问问题）"
+        # Select reply style using Reply Generator
+        reply_style = self.reply_generator.select_style(
+            context=conv_context,
+            bot_mood=mood_state.current_mood,
+            message_has_image=has_image,
+            message_length=len(message.content)
+        )
+        
+        print(f"[STYLE] 选择回复风格: {reply_style.value}")
+        
+        # Generate style-specific prompt
+        prompt = self.reply_generator.generate_prompt(
+            context=conv_context,
+            style=reply_style,
+            bot_mood=mood_state.current_mood,
+            has_image=has_image
+        )
+        
         # 使用 guild_id 作为 session（每个频道独立会话）
-        session = self.sessions.get_session(guild_id)
+        session = await self.sessions.get_session_async(guild_id)
         
         # 显示"正在输入" + 调用 AI 生成回复
         async with message.channel.typing():
             reply = self.engine.generate_reply(prompt, session=session)
-        self.sessions.save_session(guild_id, session)
+        await self.sessions.save_session_async(guild_id, session)
         
         # 后处理：去除句尾问号，限制长度
         reply = self._post_process_reply(reply)
@@ -375,43 +428,89 @@ class AIChatCog(commands.Cog):
             state['cooldown'] = random.randint(2, 3)  # 2-3次冷却
             print(f"[COOLDOWN] 检测到玩梗，触发冷却 {state['cooldown']} 次")
         
+        # Update timestamps - 按 channel 维度
         state['last_reply_time'] = time.time()
+        self.last_reply_times[context_key] = time.time()
+        
+        # Apply energy cost for replying
+        mood_manager.apply_bot_reply_cost(guild_id)
         
         await message.channel.send(reply)
-        print(f"[INTERRUPT] 已插话: {reply}")
+        print(f"[INTERRUPT] 已插话 ({reply_style.value}): {reply}")
+    
+    async def _react_to_message(self, message: discord.Message):
+        """执行反应（添加emoji）"""
+        guild_id = message.guild.id
+        
+        print(f"[REACT] 准备添加反应 in guild {guild_id}")
+        
+        # Get message features
+        has_image = len(message.attachments) > 0 and any(
+            att.content_type and att.content_type.startswith('image/')
+            for att in message.attachments
+        )
+        has_link = 'http://' in message.content or 'https://' in message.content
+        is_question = '?' in message.content or '？' in message.content
+        
+        # Get current mood and sentiment
+        mood_state = mood_manager.get_mood_state(guild_id)
+        sentiment = mood_manager.analyze_message_sentiment(message.content)
+        
+        # Select appropriate reaction
+        reaction_choice = self.reaction_selector.select_reaction(
+            message_content=message.content,
+            sentiment=sentiment,
+            has_image=has_image,
+            has_link=has_link,
+            bot_mood=mood_state.current_mood,
+            is_question=is_question
+        )
+        
+        # Add reaction to message
+        try:
+            await message.add_reaction(reaction_choice.emoji)
+            print(f"[REACT] 添加反应: {reaction_choice.emoji} - {reaction_choice.reasoning}")
+            
+            # Apply small energy cost for reacting (less than replying)
+            mood_manager.apply_bot_reply_cost(guild_id, cost=1.0)  # 1 energy vs 3 for replies
+            
+        except discord.errors.HTTPException as e:
+            print(f"[REACT] 无法添加反应: {e}")
     
     async def _handle_mention(self, message: discord.Message):
         """处理 @ bot 的情况"""
         guild_id = message.guild.id
+        channel_id = message.channel.id
+        context_key = (guild_id, channel_id)
         user_id = message.author.id
         
         # 初始化状态
-        self._init_guild_state(guild_id)
-        state = self.joke_state[guild_id]
+        self._init_channel_state(context_key)
+        state = self.joke_state[context_key]
         
-        # 初始化 mention 追踪
-        if guild_id not in self.recent_mentions:
-            self.recent_mentions[guild_id] = {}
-        if user_id not in self.recent_mentions[guild_id]:
-            self.recent_mentions[guild_id][user_id] = []
+        # 初始化 mention 追踪 - 按 channel 维度
+        if context_key not in self.recent_mentions:
+            self.recent_mentions[context_key] = {}
+        if user_id not in self.recent_mentions[context_key]:
+            self.recent_mentions[context_key][user_id] = []
         
         # 检查是否为纯@（去除@后内容为空）
         content = message.content.replace(f'<@{self.bot.user.id}>', '').replace(f'<@!{self.bot.user.id}>', '').strip()
         is_empty = len(content) == 0
         
         # 记录这次 mention
-        self.recent_mentions[guild_id][user_id].append((time.time(), is_empty))
+        self.recent_mentions[context_key][user_id].append((time.time(), is_empty))
         
         # 清理旧 mention（2分钟内）
         cutoff = time.time() - 120
-        self.recent_mentions[guild_id][user_id] = [
-            m for m in self.recent_mentions[guild_id][user_id]
+        self.recent_mentions[context_key][user_id] = [
+            m for m in self.recent_mentions[context_key][user_id]
             if m[0] > cutoff
         ]
         
         # 统计最近的纯@次数
         recent_empty_mentions = [
-            m for m in self.recent_mentions[guild_id][user_id]
+            m for m in self.recent_mentions[context_key][user_id]
             if m[1]  # is_empty
         ]
         delay = random.uniform(3, 8)
@@ -419,11 +518,11 @@ class AIChatCog(commands.Cog):
         # 如果连续纯@达到阈值，触发特殊反应
         if is_empty and len(recent_empty_mentions) >= self.EMPTY_MENTION_THRESHOLD:
             await asyncio.sleep(delay)
-            reply = random.choice(["何意味", "？？？", "？", "要干嘛", "这是何意味"])
+            reply = random.choice(["何意味", "？？？", "？", "要干嘘", "这是何意味"])
             await message.channel.send(reply)
             print(f"[INTERRUPT] 连续纯@ 触发特殊反应: {reply}")
             # 清空该用户的 mention 记录，避免持续触发
-            self.recent_mentions[guild_id][user_id] = []
+            self.recent_mentions[context_key][user_id] = []
             return
         
         # 纯@不回复（但不是连续多次的情况）
@@ -437,15 +536,15 @@ class AIChatCog(commands.Cog):
         await asyncio.sleep(delay)
         
         # 构建 prompt
-        prompt = f"有人 @ 你说：{content}\n\n（像普通群友一样随口回一句，别正经回答，也别强行扯到蘑菇。如果对方邀请你做什么，就直接回应那件事本身，15字内）"
+        prompt = f"有人 @ 你说：{content}\n\n（像普通群友一样直接回应，15字内。不要装高冷或装没看见，要直接回应内容。）"
         
         # 使用 guild_id 作为 session
-        session = self.sessions.get_session(guild_id)
+        session = await self.sessions.get_session_async(guild_id)
         
         # 显示"正在输入" + 调用 AI 生成回复
         async with message.channel.typing():
             reply = self.engine.generate_reply(prompt, session=session)
-        self.sessions.save_session(guild_id, session)
+        await self.sessions.save_session_async(guild_id, session)
         
         # 后处理
         reply = self._post_process_reply(reply)
@@ -486,7 +585,7 @@ class AIChatCog(commands.Cog):
         # 去除多余空格
         text = ' '.join(text.split())
         
-        # 注入口癖（25% 概率）
+        # 注入口癖（40% 概率）
         if random.random() < 0.40:
             k = random.choice(self.tics)
             if not text.endswith(k):

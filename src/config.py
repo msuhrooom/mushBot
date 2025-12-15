@@ -12,6 +12,7 @@ class Config:
     prefix: str
     default_lang: str
     data_dir: str = "data"
+    mongodb_uri: str = ""
 
 
 def load_config() -> Config:
@@ -24,10 +25,12 @@ def load_config() -> Config:
     prefix = os.getenv("COMMAND_PREFIX", "!")
     default_lang = os.getenv("DEFAULT_LANG", "en")
     data_dir = os.getenv("DATA_DIR", "data")
+    mongodb_uri = os.getenv("MONGODB_URI", "")
 
     return Config(
         token=token,
         prefix=prefix,
         default_lang=default_lang,
         data_dir=data_dir,
+        mongodb_uri=mongodb_uri,
     )
