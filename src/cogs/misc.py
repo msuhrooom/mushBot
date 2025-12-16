@@ -44,6 +44,12 @@ Say "mush" (EN) or "菇菇" (ZH) to trigger voice recognition
 **🤖 AI Commands (DeepSeek)**
 `!ai <prompt>` - Chat with AI
 
+**📚 Knowledge Base Commands**
+`!kb_help` - Show knowledge base commands help
+`!kb_search_game <query>` - Search game knowledge
+`!kb_search_slang <query>` - Search internet slang
+`!kb_stats` - View knowledge base statistics
+
 **🌍 Other Commands**
 `!hello` - Greet the bot
 `!about` - About this bot

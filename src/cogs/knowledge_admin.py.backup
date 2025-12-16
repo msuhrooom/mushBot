@@ -1,0 +1,614 @@
+"""Knowledge base management commands for Discord bot."""
+
+import logging
+import discord
+from typing import Optional
+from discord.ext import commands
+
+from config import Config
+from services.mongodb_manager import get_mongodb_manager
+from services.knowledge_router import get_knowledge_router, KnowledgeDomain
+from services.ai_engine import AIEngine
+
+logger = logging.getLogger("knowledge_admin")
+
+# 管理员用户ID - 只有这个用户可以使用知识库管理命令
+ADMIN_USER_ID = 770774543148384256
+
+
+class KnowledgeAdminCog(commands.Cog):
+    """知识库管理命令集"""
+    
+    def __init__(self, bot: commands.Bot, cfg: Config) -> None:
+        self.bot = bot
+        self.cfg = cfg
+        self.mongo = get_mongodb_manager()
+        self.ai_engine = AIEngine()
+        self.knowledge_router = None
+        
+        if self.mongo.enabled:
+            self.knowledge_router = get_knowledge_router(self.mongo, self.ai_engine)
+            logger.info("Knowledge Admin Cog initialized with MongoDB")
+        else:
+            logger.warning("Knowledge Admin Cog initialized without MongoDB - commands will be limited")
+    
+    def _check_admin(self, user_id: int) -> bool:
+        """检查用户是否为管理员"""
+        return user_id == ADMIN_USER_ID
+    
+    # ===== 游戏知识库命令 =====
+    
+    @app_commands.command(name="kb_add_game", description="添加游戏知识到数据库")
+    @app_commands.describe(
+        keyword="关键词（用于搜索）",
+        topic="主题标题",
+        knowledge="知识内容",
+        game_type="游戏类型（如：maimai, arcaea, hades2）"
+    )
+    async def add_game_knowledge(
+        self,
+        interaction: discord.Interaction,
+        keyword: str,
+        topic: str,
+        knowledge: str,
+        game_type: str
+    ):
+        """添加游戏知识条目"""
+        await interaction.response.defer(ephemeral=True)
+        
+        # 权限检查
+        if not self._check_admin(interaction.user.id):
+            await interaction.followup.send("❌ 权限不足：只有管理员可以使用此命令", ephemeral=True)
+            return
+        
+        if not self.mongo.enabled:
+            await interaction.followup.send("❌ MongoDB未启用，无法使用此功能", ephemeral=True)
+            return
+        
+        try:
+            success = await self.knowledge_router.add_game_knowledge(
+                keyword=keyword,
+                topic=topic,
+                knowledge=knowledge,
+                game_type=game_type,
+                sources=[f"manual_add_by_{interaction.user.id}"]
+            )
+            
+            if success:
+                embed = discord.Embed(
+                    title="✅ 游戏知识已添加",
+                    color=discord.Color.green()
+                )
+                embed.add_field(name="关键词", value=keyword, inline=False)
+                embed.add_field(name="主题", value=topic, inline=False)
+                embed.add_field(name="游戏", value=game_type, inline=True)
+                embed.add_field(name="内容", value=knowledge[:100] + "..." if len(knowledge) > 100 else knowledge, inline=False)
+                
+                await interaction.followup.send(embed=embed, ephemeral=True)
+            else:
+                await interaction.followup.send("❌ 添加失败，请检查数据库连接", ephemeral=True)
+                
+        except Exception as e:
+            logger.error(f"Error adding game knowledge: {e}")
+            await interaction.followup.send(f"❌ 添加失败: {e}", ephemeral=True)
+    
+    @app_commands.command(name="kb_search_game", description="搜索游戏知识库")
+    @app_commands.describe(
+        query="搜索关键词",
+        game_type="可选：筛选游戏类型"
+    )
+    async def search_game_knowledge(
+        self,
+        interaction: discord.Interaction,
+        query: str,
+        game_type: Optional[str] = None
+    ):
+        """搜索游戏知识"""
+        await interaction.response.defer(ephemeral=True)
+        
+        if not self.mongo.enabled:
+            await interaction.followup.send("❌ MongoDB未启用，无法使用此功能", ephemeral=True)
+            return
+        
+        try:
+            # 构建查询条件
+            query_filter = {}
+            if game_type:
+                query_filter["game_type"] = game_type.lower()
+            
+            # 关键词匹配
+            keywords = query.lower().split()
+            if keywords:
+                query_filter["keyword"] = {"$in": keywords}
+            
+            cursor = self.mongo.db.game_knowledge.find(query_filter).limit(10)
+            results = await cursor.to_list(length=10)
+            
+            if not results:
+                await interaction.followup.send(
+                    f"❌ 没有找到与 '{query}' 相关的游戏知识",
+                    ephemeral=True
+                )
+                return
+            
+            embed = discord.Embed(
+                title=f"🎮 游戏知识搜索结果",
+                description=f"搜索: `{query}`" + (f" | 游戏: `{game_type}`" if game_type else ""),
+                color=discord.Color.blue()
+            )
+            
+            for idx, result in enumerate(results[:5], 1):
+                game_tag = result.get('game_type', 'unknown')
+                keyword = result.get('keyword', 'N/A')
+                topic = result.get('topic', 'N/A')
+                knowledge = result.get('knowledge', 'N/A')
+                
+                field_value = f"**关键词:** {keyword}\n**内容:** {knowledge[:100]}{'...' if len(knowledge) > 100 else ''}"
+                embed.add_field(
+                    name=f"{idx}. [{game_tag}] {topic}",
+                    value=field_value,
+                    inline=False
+                )
+            
+            if len(results) > 5:
+                embed.set_footer(text=f"还有 {len(results) - 5} 条结果未显示")
+            
+            await interaction.followup.send(embed=embed, ephemeral=True)
+            
+        except Exception as e:
+            logger.error(f"Error searching game knowledge: {e}")
+            await interaction.followup.send(f"❌ 搜索失败: {e}", ephemeral=True)
+    
+    @app_commands.command(name="kb_delete_game", description="删除游戏知识条目")
+    @app_commands.describe(keyword="要删除的知识关键词")
+    async def delete_game_knowledge(
+        self,
+        interaction: discord.Interaction,
+        keyword: str
+    ):
+        """删除游戏知识"""
+        await interaction.response.defer(ephemeral=True)
+        
+        # 权限检查
+        if not self._check_admin(interaction.user.id):
+            await interaction.followup.send("❌ 权限不足：只有管理员可以使用此命令", ephemeral=True)
+            return
+        
+        if not self.mongo.enabled:
+            await interaction.followup.send("❌ MongoDB未启用，无法使用此功能", ephemeral=True)
+            return
+        
+        try:
+            # 先查找条目
+            entry = await self.mongo.db.game_knowledge.find_one({"keyword": keyword.lower()})
+            
+            if not entry:
+                await interaction.followup.send(
+                    f"❌ 没有找到关键词为 '{keyword}' 的知识条目",
+                    ephemeral=True
+                )
+                return
+            
+            # 删除条目
+            result = await self.mongo.db.game_knowledge.delete_one({"keyword": keyword.lower()})
+            
+            if result.deleted_count > 0:
+                embed = discord.Embed(
+                    title="✅ 游戏知识已删除",
+                    color=discord.Color.red()
+                )
+                embed.add_field(name="关键词", value=keyword, inline=False)
+                embed.add_field(name="主题", value=entry.get('topic', 'N/A'), inline=False)
+                embed.add_field(name="游戏", value=entry.get('game_type', 'N/A'), inline=True)
+                
+                await interaction.followup.send(embed=embed, ephemeral=True)
+            else:
+                await interaction.followup.send("❌ 删除失败", ephemeral=True)
+                
+        except Exception as e:
+            logger.error(f"Error deleting game knowledge: {e}")
+            await interaction.followup.send(f"❌ 删除失败: {e}", ephemeral=True)
+    
+    # ===== 网络黑话/梗库命令 =====
+    
+    @app_commands.command(name="kb_add_slang", description="添加网络黑话/梗到数据库")
+    @app_commands.describe(
+        keyword="黑话关键词",
+        meaning="含义解释"
+    )
+    async def add_slang(
+        self,
+        interaction: discord.Interaction,
+        keyword: str,
+        meaning: str
+    ):
+        """添加网络黑话"""
+        await interaction.response.defer(ephemeral=True)
+        
+        # 权限检查
+        if not self._check_admin(interaction.user.id):
+            await interaction.followup.send("❌ 权限不足：只有管理员可以使用此命令", ephemeral=True)
+            return
+        
+        if not self.mongo.enabled:
+            await interaction.followup.send("❌ MongoDB未启用，无法使用此功能", ephemeral=True)
+            return
+        
+        try:
+            success = await self.knowledge_router.add_slang_to_db(
+                keyword=keyword,
+                meaning=meaning,
+                source=f"manual_add_by_{interaction.user.id}"
+            )
+            
+            if success:
+                embed = discord.Embed(
+                    title="✅ 黑话已添加",
+                    color=discord.Color.green()
+                )
+                embed.add_field(name="关键词", value=keyword, inline=False)
+                embed.add_field(name="含义", value=meaning, inline=False)
+                
+                await interaction.followup.send(embed=embed, ephemeral=True)
+            else:
+                await interaction.followup.send("❌ 添加失败，请检查数据库连接", ephemeral=True)
+                
+        except Exception as e:
+            logger.error(f"Error adding slang: {e}")
+            await interaction.followup.send(f"❌ 添加失败: {e}", ephemeral=True)
+    
+    @app_commands.command(name="kb_search_slang", description="搜索网络黑话库")
+    @app_commands.describe(query="搜索关键词")
+    async def search_slang(
+        self,
+        interaction: discord.Interaction,
+        query: str
+    ):
+        """搜索网络黑话"""
+        await interaction.response.defer(ephemeral=True)
+        
+        if not self.mongo.enabled:
+            await interaction.followup.send("❌ MongoDB未启用，无法使用此功能", ephemeral=True)
+            return
+        
+        try:
+            # 模糊搜索
+            cursor = self.mongo.db.internet_slang.find(
+                {"keyword": {"$regex": query, "$options": "i"}}
+            ).limit(10)
+            
+            results = await cursor.to_list(length=10)
+            
+            if not results:
+                await interaction.followup.send(
+                    f"❌ 没有找到与 '{query}' 相关的黑话",
+                    ephemeral=True
+                )
+                return
+            
+            embed = discord.Embed(
+                title=f"💬 黑话搜索结果",
+                description=f"搜索: `{query}`",
+                color=discord.Color.purple()
+            )
+            
+            for idx, result in enumerate(results[:10], 1):
+                keyword = result.get('keyword', 'N/A')
+                meaning = result.get('meaning', 'N/A')
+                use_count = result.get('use_count', 0)
+                
+                embed.add_field(
+                    name=f"{idx}. {keyword}",
+                    value=f"{meaning}\n*使用次数: {use_count}*",
+                    inline=False
+                )
+            
+            await interaction.followup.send(embed=embed, ephemeral=True)
+            
+        except Exception as e:
+            logger.error(f"Error searching slang: {e}")
+            await interaction.followup.send(f"❌ 搜索失败: {e}", ephemeral=True)
+    
+    @app_commands.command(name="kb_delete_slang", description="删除网络黑话条目")
+    @app_commands.describe(keyword="要删除的黑话关键词")
+    async def delete_slang(
+        self,
+        interaction: discord.Interaction,
+        keyword: str
+    ):
+        """删除网络黑话"""
+        await interaction.response.defer(ephemeral=True)
+        
+        # 权限检查
+        if not self._check_admin(interaction.user.id):
+            await interaction.followup.send("❌ 权限不足：只有管理员可以使用此命令", ephemeral=True)
+            return
+        
+        if not self.mongo.enabled:
+            await interaction.followup.send("❌ MongoDB未启用，无法使用此功能", ephemeral=True)
+            return
+        
+        try:
+            # 先查找条目
+            entry = await self.mongo.db.internet_slang.find_one({"keyword": keyword.lower()})
+            
+            if not entry:
+                await interaction.followup.send(
+                    f"❌ 没有找到关键词为 '{keyword}' 的黑话条目",
+                    ephemeral=True
+                )
+                return
+            
+            # 删除条目
+            result = await self.mongo.db.internet_slang.delete_one({"keyword": keyword.lower()})
+            
+            if result.deleted_count > 0:
+                embed = discord.Embed(
+                    title="✅ 黑话已删除",
+                    color=discord.Color.red()
+                )
+                embed.add_field(name="关键词", value=keyword, inline=False)
+                embed.add_field(name="含义", value=entry.get('meaning', 'N/A'), inline=False)
+                
+                await interaction.followup.send(embed=embed, ephemeral=True)
+            else:
+                await interaction.followup.send("❌ 删除失败", ephemeral=True)
+                
+        except Exception as e:
+            logger.error(f"Error deleting slang: {e}")
+            await interaction.followup.send(f"❌ 删除失败: {e}", ephemeral=True)
+    
+    # ===== 统计和管理命令 =====
+    
+    @app_commands.command(name="kb_stats", description="查看知识库统计信息")
+    async def knowledge_stats(self, interaction: discord.Interaction):
+        """查看知识库统计"""
+        await interaction.response.defer(ephemeral=True)
+        
+        if not self.mongo.enabled:
+            await interaction.followup.send("❌ MongoDB未启用，无法使用此功能", ephemeral=True)
+            return
+        
+        try:
+            # 统计各个知识库的条目数量
+            game_count = await self.mongo.db.game_knowledge.count_documents({})
+            slang_count = await self.mongo.db.internet_slang.count_documents({})
+            memory_count = await self.mongo.db.user_memories.count_documents({})
+            
+            # 获取游戏分类统计
+            game_pipeline = [
+                {"$group": {"_id": "$game_type", "count": {"$sum": 1}}},
+                {"$sort": {"count": -1}}
+            ]
+            game_types = await self.mongo.db.game_knowledge.aggregate(game_pipeline).to_list(length=20)
+            
+            # 获取最常用黑话
+            slang_pipeline = [
+                {"$sort": {"use_count": -1}},
+                {"$limit": 5}
+            ]
+            top_slang = await self.mongo.db.internet_slang.aggregate(slang_pipeline).to_list(length=5)
+            
+            embed = discord.Embed(
+                title="📊 知识库统计",
+                color=discord.Color.gold()
+            )
+            
+            # 总体统计
+            embed.add_field(
+                name="📚 总体统计",
+                value=f"🎮 游戏知识: **{game_count}** 条\n💬 网络黑话: **{slang_count}** 条\n🧠 用户记忆: **{memory_count}** 条",
+                inline=False
+            )
+            
+            # 游戏分类统计
+            if game_types:
+                game_breakdown = "\n".join([
+                    f"• {gt['_id']}: {gt['count']} 条"
+                    for gt in game_types[:10]
+                ])
+                embed.add_field(
+                    name="🎮 游戏分类 (Top 10)",
+                    value=game_breakdown or "无",
+                    inline=False
+                )
+            
+            # 热门黑话
+            if top_slang:
+                slang_breakdown = "\n".join([
+                    f"• {sl.get('keyword', 'N/A')}: {sl.get('use_count', 0)} 次"
+                    for sl in top_slang
+                ])
+                embed.add_field(
+                    name="🔥 热门黑话 (Top 5)",
+                    value=slang_breakdown or "无",
+                    inline=False
+                )
+            
+            await interaction.followup.send(embed=embed, ephemeral=True)
+            
+        except Exception as e:
+            logger.error(f"Error getting knowledge stats: {e}")
+            await interaction.followup.send(f"❌ 获取统计失败: {e}", ephemeral=True)
+    
+    @app_commands.command(name="kb_list_games", description="列出数据库中的所有游戏类型")
+    async def list_game_types(self, interaction: discord.Interaction):
+        """列出所有游戏类型"""
+        await interaction.response.defer(ephemeral=True)
+        
+        if not self.mongo.enabled:
+            await interaction.followup.send("❌ MongoDB未启用，无法使用此功能", ephemeral=True)
+            return
+        
+        try:
+            # 获取所有唯一的游戏类型
+            game_types = await self.mongo.db.game_knowledge.distinct("game_type")
+            
+            if not game_types:
+                await interaction.followup.send("❌ 数据库中暂无游戏知识", ephemeral=True)
+                return
+            
+            embed = discord.Embed(
+                title="🎮 游戏类型列表",
+                description=f"共 **{len(game_types)}** 种游戏",
+                color=discord.Color.blue()
+            )
+            
+            # 按字母排序
+            game_types_sorted = sorted(game_types)
+            
+            # 分批显示（每批25个，Discord限制）
+            batch_size = 25
+            for i in range(0, len(game_types_sorted), batch_size):
+                batch = game_types_sorted[i:i+batch_size]
+                games_list = "\n".join([f"• {game}" for game in batch])
+                
+                embed.add_field(
+                    name=f"游戏 ({i+1}-{min(i+batch_size, len(game_types_sorted))})",
+                    value=games_list,
+                    inline=True
+                )
+            
+            await interaction.followup.send(embed=embed, ephemeral=True)
+            
+        except Exception as e:
+            logger.error(f"Error listing game types: {e}")
+            await interaction.followup.send(f"❌ 获取游戏列表失败: {e}", ephemeral=True)
+    
+    @app_commands.command(name="kb_export_game", description="导出指定游戏的所有知识（JSON格式）")
+    @app_commands.describe(game_type="游戏类型")
+    async def export_game_knowledge(
+        self,
+        interaction: discord.Interaction,
+        game_type: str
+    ):
+        """导出游戏知识为JSON"""
+        await interaction.response.defer(ephemeral=True)
+        
+        # 权限检查
+        if not self._check_admin(interaction.user.id):
+            await interaction.followup.send("❌ 权限不足：只有管理员可以使用此命令", ephemeral=True)
+            return
+        
+        if not self.mongo.enabled:
+            await interaction.followup.send("❌ MongoDB未启用，无法使用此功能", ephemeral=True)
+            return
+        
+        try:
+            import json
+            from datetime import datetime
+            
+            # 查找所有该游戏的知识
+            cursor = self.mongo.db.game_knowledge.find({"game_type": game_type.lower()})
+            results = await cursor.to_list(length=1000)
+            
+            if not results:
+                await interaction.followup.send(
+                    f"❌ 没有找到游戏类型为 '{game_type}' 的知识",
+                    ephemeral=True
+                )
+                return
+            
+            # 清理数据（移除MongoDB内部字段）
+            export_data = []
+            for doc in results:
+                cleaned_doc = {
+                    "keyword": doc.get("keyword"),
+                    "topic": doc.get("topic"),
+                    "knowledge": doc.get("knowledge"),
+                    "game_type": doc.get("game_type"),
+                    "sources": doc.get("sources", []),
+                    "use_count": doc.get("use_count", 0)
+                }
+                export_data.append(cleaned_doc)
+            
+            # 生成JSON文件
+            json_content = json.dumps(export_data, ensure_ascii=False, indent=2)
+            
+            # 创建文件
+            filename = f"knowledge_export_{game_type}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+            file = discord.File(
+                fp=json_content.encode('utf-8'),
+                filename=filename
+            )
+            
+            await interaction.followup.send(
+                f"✅ 导出成功！共 **{len(results)}** 条知识",
+                file=file,
+                ephemeral=True
+            )
+            
+        except Exception as e:
+            logger.error(f"Error exporting game knowledge: {e}")
+            await interaction.followup.send(f"❌ 导出失败: {e}", ephemeral=True)
+    
+    @app_commands.command(name="kb_clear_game", description="清空指定游戏的所有知识（危险操作）")
+    @app_commands.describe(
+        game_type="游戏类型",
+        confirm="确认删除（输入游戏名称以确认）"
+    )
+    async def clear_game_knowledge(
+        self,
+        interaction: discord.Interaction,
+        game_type: str,
+        confirm: str
+    ):
+        """清空指定游戏的所有知识"""
+        await interaction.response.defer(ephemeral=True)
+        
+        # 权限检查
+        if not self._check_admin(interaction.user.id):
+            await interaction.followup.send("❌ 权限不足：只有管理员可以使用此命令", ephemeral=True)
+            return
+        
+        if not self.mongo.enabled:
+            await interaction.followup.send("❌ MongoDB未启用，无法使用此功能", ephemeral=True)
+            return
+        
+        # 确认检查
+        if confirm.lower() != game_type.lower():
+            await interaction.followup.send(
+                f"❌ 确认失败！请输入完整的游戏名称 `{game_type}` 以确认删除",
+                ephemeral=True
+            )
+            return
+        
+        try:
+            # 统计要删除的条目
+            count = await self.mongo.db.game_knowledge.count_documents({"game_type": game_type.lower()})
+            
+            if count == 0:
+                await interaction.followup.send(
+                    f"❌ 没有找到游戏类型为 '{game_type}' 的知识",
+                    ephemeral=True
+                )
+                return
+            
+            # 执行删除
+            result = await self.mongo.db.game_knowledge.delete_many({"game_type": game_type.lower()})
+            
+            embed = discord.Embed(
+                title="⚠️ 游戏知识已清空",
+                description=f"游戏: `{game_type}`\n删除了 **{result.deleted_count}** 条知识",
+                color=discord.Color.orange()
+            )
+            
+            await interaction.followup.send(embed=embed, ephemeral=True)
+            logger.warning(f"User {interaction.user.id} cleared all knowledge for game: {game_type}")
+            
+        except Exception as e:
+            logger.error(f"Error clearing game knowledge: {e}")
+            await interaction.followup.send(f"❌ 清空失败: {e}", ephemeral=True)
+
+
+async def setup(bot: commands.Bot, cfg: Config) -> None:
+    """Setup function for loading the cog."""
+    cog = KnowledgeAdminCog(bot, cfg)
+    await bot.add_cog(cog)
+    
+    # Sync slash commands
+    try:
+        synced = await bot.tree.sync()
+        logger.info(f"Synced {len(synced)} command(s) for Knowledge Admin")
+    except Exception as e:
+        logger.error(f"Failed to sync commands: {e}")

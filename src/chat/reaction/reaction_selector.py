@@ -29,7 +29,7 @@ class ReactionSelector:
         self.neutral_reactions = ['👀', '🤔', '😮', '📌']
         
         # Content-based reactions
-        self.funny_reactions = ['😂', '🤣', '💀', '草']
+        self.funny_reactions = ['😂', '🤣', '💀', '🔥']
         self.surprise_reactions = ['😲', '😮', '👀', '‼️']
         self.agreement_reactions = ['👍', '✅', '💯', '👌']
         self.confusion_reactions = ['🤔', '❓', '😵', '🤨']
