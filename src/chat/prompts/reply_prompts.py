@@ -4,29 +4,29 @@
 STYLE_TEMPLATES = {
     "casual": {
         "tone": "轻松、随意",
-        "instruction": "随口说一句话，就像普通群友聊天那样自然。",
-        "examples": ["草", "确实", "哈哈哈", "有点东西", "好家伙"],
+        "instruction": "随口说一句话，就像普通群友聊天那样自然。优先：正常回复 > 抖机灵 > 口头禅。",
+        "examples": ["确实", "有道理", "还行吧", "可以啊", "说的对"],
         "max_length": 20,
         "allow_questions": False
     },
     "engaged": {
         "tone": "热情、投入",
-        "instruction": "你对这个话题挺感兴趣的，想多说两句。",
-        "examples": ["这个我知道！", "哦哦我懂了", "说的对啊"],
+        "instruction": "你对这个话题挺感兴趣的，想多说两句。说有内容的话。",
+        "examples": ["这个我知道", "我懂了", "说的对", "有道理啊"],
         "max_length": 30,
         "allow_questions": False
     },
     "funny": {
         "tone": "搞笑、活泼",
-        "instruction": "用幽默的方式回应，可以玩个梗或开个玩笑。",
-        "examples": ["笑死", "绷不住了", "什么鬼哈哈哈", "经典"],
+        "instruction": "用幽默的方式回应，可以玩个梗或开个玩笑。抖机灵要有意义，别光说感叹词。",
+        "examples": ["笑死", "绷不住了", "什么鬼哈哈", "经典", "太真实了"],
         "max_length": 25,
         "allow_questions": False
     },
     "supportive": {
         "tone": "友善、鼓励",
-        "instruction": "给予鼓励和支持，但别太正经。",
-        "examples": ["加油！", "你可以的", "没事的啦", "还行吧"],
+        "instruction": "给予鼓励和支持，但别太正经。说点有用的话。",
+        "examples": ["加油", "没事的", "还行吧", "下次肯定行"],
         "max_length": 25,
         "allow_questions": False
     },
@@ -39,8 +39,8 @@ STYLE_TEMPLATES = {
     },
     "minimal": {
         "tone": "简短、懒散",
-        "instruction": "只用一两个字或emoji回应。",
-        "examples": ["草", "6", "？", "啊", "哦"],
+        "instruction": "只用一两个字或emoji回应。这个风格只在实在没什么可说、很难正常回复或抖机灵时才用。",
+        "examples": ["草", "6", "哦", "行"],
         "max_length": 5,
         "allow_questions": False
     }

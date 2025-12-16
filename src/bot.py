@@ -10,6 +10,9 @@ from cogs import register_cogs
 from utils.logger import setup_logging
 from services.mongodb_manager import get_mongodb_manager
 from services.tasks import MongoDBCleanupTask
+from services.learning_task import UserLearningTask
+from services.memory_manager import get_memory_manager
+from services.user_profiler import get_user_profiler
 from manager.async_task_manager import async_task_manager
 from common.events import event_manager, EventType
 from chat.mood.mood_manager import mood_manager
@@ -85,10 +88,19 @@ async def main() -> None:
     await register_cogs(bot, cfg)
     logger.info("Starting bot with prefix '%s'", cfg.prefix)
     
+    # Initialize memory and profiler systems
+    memory_manager = get_memory_manager(mongo)
+    user_profiler = get_user_profiler(mongo)
+    logger.info("Memory Manager and User Profiler initialized")
+    
     # Register background tasks
     if mongo.enabled:
         await async_task_manager.add_task(MongoDBCleanupTask())
-        logger.info("Registered background tasks")
+        await async_task_manager.add_task(UserLearningTask(
+            memory_manager=memory_manager,
+            user_profiler=user_profiler
+        ))
+        logger.info("Registered background tasks (cleanup + learning)")
     
     # Start Mood Manager
     await mood_manager.start()

@@ -78,6 +78,46 @@ class MongoDBManager:
             # User preferences: indexed by user_id
             await self.db.user_preferences.create_index("user_id", unique=True)
             
+            # Game knowledge: compound indexes for per-server queries
+            await self.db.game_knowledge.create_index([
+                ("guild_id", ASCENDING),
+                ("keyword", ASCENDING)
+            ])
+            await self.db.game_knowledge.create_index([
+                ("guild_id", ASCENDING),
+                ("game_type", ASCENDING)
+            ])
+            await self.db.game_knowledge.create_index("is_global")
+            await self.db.game_knowledge.create_index("keyword")  # For global search
+            await self.db.game_knowledge.create_index(
+                "learned_at",
+                expireAfterSeconds=2592000  # 30 days
+            )
+            
+            # User memories: indexed by user_id and memory_type, with TTL for STM
+            await self.db.user_memories.create_index([
+                ("user_id", ASCENDING),
+                ("memory_type", ASCENDING)
+            ])
+            await self.db.user_memories.create_index(
+                "expires_at",
+                expireAfterSeconds=0  # TTL for short-term memories
+            )
+            await self.db.user_memories.create_index("created_at")
+            
+            # Internet slang: compound indexes for per-server queries
+            await self.db.internet_slang.create_index([
+                ("guild_id", ASCENDING),
+                ("keyword", ASCENDING)
+            ])
+            await self.db.internet_slang.create_index("is_global")
+            await self.db.internet_slang.create_index("keyword")  # For global search
+            await self.db.internet_slang.create_index(
+                "learned_at",
+                expireAfterSeconds=7776000  # 90 days
+            )
+            await self.db.internet_slang.create_index("use_count")
+            
             logging.info("MongoDB indexes created successfully")
         except Exception as e:
             logging.error(f"Failed to create MongoDB indexes: {e}")
@@ -429,6 +469,260 @@ class MongoDBManager:
         except Exception as e:
             logging.error(f"Error getting user preferences: {e}")
             return {}
+    
+    # ===== Game Knowledge Management =====
+    
+    async def save_knowledge(
+        self,
+        topic: str,
+        keyword: str,
+        knowledge: str,
+        sources: List[str]
+    ) -> bool:
+        """Save game knowledge to database.
+        
+        Args:
+            topic: Topic name (e.g., "舞萌DX")
+            keyword: Keyword for retrieval (e.g., "maimai", "舞萌")
+            knowledge: Extracted knowledge summary
+            sources: List of source URLs
+            
+        Returns:
+            True if successful, False otherwise
+        """
+        if not self.enabled:
+            return False
+        
+        try:
+            now = datetime.utcnow()
+            
+            result = await self.db.game_knowledge.update_one(
+                {"keyword": keyword.lower()},
+                {
+                    "$set": {
+                        "topic": topic,
+                        "knowledge": knowledge,
+                        "sources": sources,
+                        "learned_at": now,
+                        "last_used": now,
+                        "use_count": 0
+                    }
+                },
+                upsert=True
+            )
+            logging.info(f"Knowledge saved to MongoDB - Topic: {topic}, Keyword: {keyword}, Modified: {result.modified_count}")
+            return True
+        except Exception as e:
+            logging.error(f"Error saving knowledge: {e}")
+            return False
+    
+    async def get_knowledge(self, keyword: str) -> Optional[Dict[str, Any]]:
+        """Retrieve knowledge by keyword.
+        
+        Args:
+            keyword: Keyword to search for
+            
+        Returns:
+            Knowledge dict or None if not found
+        """
+        if not self.enabled:
+            return None
+        
+        try:
+            knowledge = await self.db.game_knowledge.find_one(
+                {"keyword": keyword.lower()}
+            )
+            
+            if knowledge:
+                # Update usage stats
+                await self.db.game_knowledge.update_one(
+                    {"keyword": keyword.lower()},
+                    {
+                        "$set": {"last_used": datetime.utcnow()},
+                        "$inc": {"use_count": 1}
+                    }
+                )
+                logging.info(f"Knowledge retrieved from MongoDB - Keyword: {keyword}, Uses: {knowledge.get('use_count', 0) + 1}")
+            
+            return knowledge
+        except Exception as e:
+            logging.error(f"Error getting knowledge: {e}")
+            return None
+    
+    async def search_knowledge(self, keywords: List[str]) -> List[Dict[str, Any]]:
+        """Search for knowledge by multiple keywords.
+        
+        Args:
+            keywords: List of keywords to search
+            
+        Returns:
+            List of matching knowledge dicts
+        """
+        if not self.enabled:
+            return []
+        
+        try:
+            # Search for any matching keyword
+            keywords_lower = [kw.lower() for kw in keywords]
+            cursor = self.db.game_knowledge.find(
+                {"keyword": {"$in": keywords_lower}}
+            )
+            results = await cursor.to_list(length=10)
+            
+            logging.info(f"Knowledge search - Keywords: {keywords}, Found: {len(results)}")
+            return results
+        except Exception as e:
+            logging.error(f"Error searching knowledge: {e}")
+            return []
+    
+    async def delete_knowledge(self, keyword: str) -> bool:
+        """Delete knowledge by keyword.
+        
+        Args:
+            keyword: Keyword of knowledge to delete
+            
+        Returns:
+            True if successful, False otherwise
+        """
+        if not self.enabled:
+            return False
+        
+        try:
+            result = await self.db.game_knowledge.delete_one(
+                {"keyword": keyword.lower()}
+            )
+            logging.info(f"Knowledge deleted from MongoDB - Keyword: {keyword}, Deleted: {result.deleted_count}")
+            return result.deleted_count > 0
+        except Exception as e:
+            logging.error(f"Error deleting knowledge: {e}")
+            return False
+    
+    async def get_recent_game_categories(self, limit: int = 2, guild_id: Optional[int] = None) -> List[str]:
+        """Get recently used game categories from knowledge base.
+        
+        Args:
+            limit: Maximum number of categories to return (default: 2)
+            guild_id: Optional guild ID to filter by server-specific knowledge
+            
+        Returns:
+            List of category names (e.g., ["舞萌DX", "hades2", ...])
+        """
+        if not self.enabled:
+            return []
+        
+        try:
+            # Get recently used knowledge entries
+            query = {}
+            if guild_id:
+                query["guild_id"] = guild_id
+            
+            cursor = self.db.game_knowledge.find(query).sort("last_used", -1).limit(limit * 2)
+                    
+            entries = await cursor.to_list(length=limit * 2)
+            
+            # Extract unique categories
+            categories = []
+            seen = set()
+            
+            for entry in entries:
+                topic = entry.get('topic', '')
+                # Extract category from topic (e.g., "迪拉熊（舞萌DX）" -> "舞萌DX")
+                if '（' in topic and '）' in topic:
+                    category = topic.split('（')[1].split('）')[0]
+                    if category and category != '其他' and category not in seen:
+                        categories.append(category)
+                        seen.add(category)
+                        if len(categories) >= limit:
+                            break
+            
+            logging.info(f"Recent game categories retrieved: {categories}")
+            return categories
+        except Exception as e:
+            logging.error(f"Error getting recent game categories: {e}")
+            return []
+    
+    # ===== Memory Management =====
+    
+    async def save_memory(
+        self,
+        user_id: int,
+        content: str,
+        memory_type: str,
+        importance: int,
+        context: Dict[str, Any],
+        expires_at: Optional[datetime] = None
+    ) -> bool:
+        """Save a memory to database.
+        
+        Args:
+            user_id: Discord user ID
+            content: Memory content
+            memory_type: "short_term" or "long_term"
+            importance: Importance level (1-4)
+            context: Additional context dict
+            expires_at: Expiration datetime (only for STM)
+            
+        Returns:
+            True if successful, False otherwise
+        """
+        if not self.enabled:
+            return False
+        
+        try:
+            now = datetime.utcnow()
+            
+            doc = {
+                "user_id": str(user_id),
+                "content": content,
+                "memory_type": memory_type,
+                "importance": importance,
+                "context": context,
+                "created_at": now
+            }
+            
+            if expires_at:
+                doc["expires_at"] = expires_at
+            
+            result = await self.db.user_memories.insert_one(doc)
+            logging.debug(f"Memory saved to MongoDB - User: {user_id}, Type: {memory_type}, ID: {result.inserted_id}")
+            return True
+        except Exception as e:
+            logging.error(f"Error saving memory: {e}")
+            return False
+    
+    async def get_memories(
+        self,
+        user_id: int,
+        memory_type: Optional[str] = None,
+        limit: int = 10
+    ) -> List[Dict[str, Any]]:
+        """Get memories for a user.
+        
+        Args:
+            user_id: Discord user ID
+            memory_type: Filter by memory type ("short_term" or "long_term"), or None for all
+            limit: Maximum number of memories to return
+            
+        Returns:
+            List of memory documents
+        """
+        if not self.enabled:
+            return []
+        
+        try:
+            query = {"user_id": str(user_id)}
+            if memory_type:
+                query["memory_type"] = memory_type
+            
+            cursor = self.db.user_memories.find(query).sort(
+                "created_at", -1  # Most recent first
+            ).limit(limit)
+            
+            memories = await cursor.to_list(length=limit)
+            return memories
+        except Exception as e:
+            logging.error(f"Error getting memories for user {user_id}: {e}")
+            return []
     
     async def close(self):
         """Close MongoDB connection."""

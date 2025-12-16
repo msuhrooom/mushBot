@@ -39,8 +39,13 @@ class MessageContext:
     has_link: bool = False
     is_reply_to_bot: bool = False
     
-    def to_readable(self, include_time: bool = True) -> str:
-        """Format message for LLM reading."""
+    def to_readable(self, include_time: bool = True, bot_user_id: Optional[int] = None) -> str:
+        """Format message for LLM reading.
+        
+        Args:
+            include_time: Include timestamp prefix
+            bot_user_id: Bot's user ID to detect mentions
+        """
         time_prefix = f"[{self.timestamp.strftime('%H:%M')}] " if include_time else ""
         
         # Add special markers
@@ -49,7 +54,13 @@ class MessageContext:
             markers.append("📷")
         if self.has_link:
             markers.append("🔗")
-        if self.is_reply_to_bot:
+        
+        # Check if message mentions bot (by ID)
+        is_bot_mentioned = False
+        if bot_user_id:
+            is_bot_mentioned = f'<@{bot_user_id}>' in self.content or f'<@!{bot_user_id}>' in self.content
+        
+        if self.is_reply_to_bot or is_bot_mentioned:
             markers.append("@菇菇")
         
         marker_str = f" {' '.join(markers)}" if markers else ""
@@ -65,9 +76,11 @@ class ConversationContext:
     bot_state: BotState = field(default_factory=BotState)
     guild_name: Optional[str] = None
     channel_name: Optional[str] = None
+    bot_user_id: Optional[int] = None  # Bot's Discord user ID
     
     # Additional context (for future use)
     memory_snippets: List[str] = field(default_factory=list)
+    knowledge_snippets: List[str] = field(default_factory=list)  # Knowledge from database
     expression_hints: List[str] = field(default_factory=list)
     
     def format_for_prompt(
@@ -107,6 +120,10 @@ class ConversationContext:
             
             lines.append(f"你的心情: {self.bot_state.mood} {mood_emoji}")
             
+            # Add bot user ID info so planner knows which @ is for the bot
+            if self.bot_user_id:
+                lines.append(f"你的用户ID: {self.bot_user_id}")
+            
             if self.bot_state.bot_focus_count > 0:
                 lines.append(f"(最近{self.bot_state.bot_focus_count}条消息在讨论你)")
             
@@ -118,7 +135,7 @@ class ConversationContext:
         if messages_to_show:
             lines.append("最近的聊天:")
             for msg in messages_to_show:
-                lines.append(msg.to_readable(include_time=include_time))
+                lines.append(msg.to_readable(include_time=include_time, bot_user_id=self.bot_user_id))
             lines.append("")
         
         # Memory snippets (if any)
@@ -126,6 +143,13 @@ class ConversationContext:
             lines.append("相关记忆:")
             for memory in self.memory_snippets[:3]:  # Max 3 memories
                 lines.append(f"- {memory}")
+            lines.append("")
+        
+        # Knowledge snippets (if any)
+        if self.knowledge_snippets:
+            lines.append("相关知识:")
+            for knowledge in self.knowledge_snippets[:3]:  # Max 3 knowledge items
+                lines.append(f"- {knowledge}")
             lines.append("")
         
         # Expression hints (if any)
@@ -207,7 +231,8 @@ class ContextBuilder:
             current_user=user_ctx,
             bot_state=bot_state,
             guild_name=guild_name,
-            channel_name=channel_name
+            channel_name=channel_name,
+            bot_user_id=bot_user_id
         )
     
     def build_from_message_data(
@@ -252,7 +277,8 @@ class ContextBuilder:
             recent_messages=message_contexts,
             bot_state=bot_state,
             guild_name=guild_name,
-            channel_name=channel_name
+            channel_name=channel_name,
+            bot_user_id=bot_user_id
         )
     
     def add_memory_snippets(

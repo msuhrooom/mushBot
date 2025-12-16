@@ -3,18 +3,26 @@
 import time
 import random
 import asyncio
+import logging
 import discord
+from typing import Optional, List
 from discord.ext import commands
 
 from config import Config
 from services.ai_engine import AIEngine
 from services.session_manager import SessionManager
 from services.mongodb_manager import get_mongodb_manager
+from services.memory_manager import get_memory_manager, MemoryImportance
+from services.user_profiler import get_user_profiler
+from services.auto_learner import get_auto_learner
+from services.knowledge_router import get_knowledge_router
 from chat.context.context_builder import ContextBuilder, BotState
 from chat.brain.planner import BrainPlanner, ActionType
 from chat.mood.mood_manager import mood_manager
 from chat.reaction.reaction_selector import ReactionSelector
 from chat.reply.reply_generator import ReplyGenerator, ReplyStyle
+from chat.knowledge.knowledge_searcher import KnowledgeSearcher
+from chat.knowledge.topics import detect_topic
 
 
 class AIChatCog(commands.Cog):
@@ -23,6 +31,10 @@ class AIChatCog(commands.Cog):
         self.engine = AIEngine()
         self.sessions = SessionManager(cfg.data_dir)
         self.mongo = get_mongodb_manager()
+        self.knowledge_router = get_knowledge_router(self.mongo, self.engine) if self.mongo.enabled else None
+        self.memory_manager = get_memory_manager(self.mongo)
+        self.user_profiler = get_user_profiler(self.mongo)
+        self.auto_learner = get_auto_learner(self.mongo, self.knowledge_router)
         self.context_builder = ContextBuilder(bot_name="菇菇")
         self.brain_planner = BrainPlanner()
         self.reaction_selector = ReactionSelector()
@@ -117,6 +129,11 @@ class AIChatCog(commands.Cog):
             guild_name=message.guild.name if message.guild else None,
             channel_name=message.channel.name if hasattr(message.channel, 'name') else None
         )
+        
+        # Check for relevant knowledge before deciding
+        knowledge_snippets = await self._get_relevant_knowledge_for_context(message.content, guild_id)
+        if knowledge_snippets:
+            conv_context.knowledge_snippets = knowledge_snippets
         
         # Let the brain planner decide
         decision = await self.brain_planner.decide_action(
@@ -228,6 +245,47 @@ class AIChatCog(commands.Cog):
                     has_image=has_image,
                     has_link=has_link,
                     message_id=message.id
+                )
+            )
+        
+        # Record interaction for profiling and memory
+        has_emoji = any(c in message.content for c in ['😀', '😁', '😂', '🤣', '😃', '😄', '😅', '😆', '😊', '😍', '😎', '🤔', '👍', '❤️', '💕', '✨', '🎉', '🔥']) or any(emoji in message.content for emoji in ['（', '！'])
+        
+        asyncio.create_task(
+            self.user_profiler.record_interaction(
+                user_id=message.author.id,
+                message_content=message.content,
+                guild_id=guild_id,
+                has_emoji=has_emoji,
+                has_image=has_image,
+                sentiment=sentiment
+            )
+        )
+        
+        # Record to short-term memory if interesting
+        if len(message.content) > 20 or has_image or is_mention:
+            importance = MemoryImportance.HIGH.value if is_mention else MemoryImportance.MEDIUM.value
+            asyncio.create_task(
+                self.memory_manager.record_interaction(
+                    user_id=message.author.id,
+                    content=f"{message.author.display_name}: {message.content[:100]}",
+                    importance=importance,
+                    context={
+                        "guild_id": guild_id,
+                        "channel_id": channel_id,
+                        "has_image": has_image,
+                        "sentiment": sentiment
+                    }
+                )
+            )
+        
+        # Auto-learn game terminology (async, non-blocking)
+        if len(message.content) > 5:  # Only for messages with substance
+            asyncio.create_task(
+                self.auto_learner.analyze_and_learn(
+                    message_content=message.content,
+                    user_id=message.author.id,
+                    guild_id=guild_id
                 )
             )
     
@@ -403,6 +461,9 @@ class AIChatCog(commands.Cog):
         
         print(f"[STYLE] 选择回复风格: {reply_style.value}")
         
+        # Check for relevant knowledge to inject
+        knowledge_context = await self._get_relevant_knowledge(message.content)
+        
         # Generate style-specific prompt
         prompt = self.reply_generator.generate_prompt(
             context=conv_context,
@@ -410,6 +471,10 @@ class AIChatCog(commands.Cog):
             bot_mood=mood_state.current_mood,
             has_image=has_image
         )
+        
+        # Inject knowledge if available
+        if knowledge_context:
+            prompt = f"{prompt}\n\n补充知识：{knowledge_context}\n（自然地融入回复中，不要生硬地说教）"
         
         # 使用 guild_id 作为 session（每个频道独立会话）
         session = await self.sessions.get_session_async(guild_id)
@@ -560,6 +625,94 @@ class AIChatCog(commands.Cog):
         await message.channel.send(reply)
         print(f"[INTERRUPT] 回复 mention: {reply}")
     
+    async def _get_relevant_knowledge_for_context(self, message_content: str, guild_id: int) -> List[str]:
+        """检索相关知识用于决策 context。
+        
+        Args:
+            message_content: 消息内容
+            guild_id: 服务器 ID
+            
+        Returns:
+            知识字符串列表
+        """
+        if not self.mongo or not self.mongo.enabled:
+            return []
+        
+        try:
+            # Extract potential keywords from message (Chinese words 2-4 chars)
+            import re
+            potential_keywords = re.findall(r'[\u4e00-\u9fff]{2,4}', message_content)
+            
+            if not potential_keywords:
+                return []
+            
+            # Search knowledge base with extracted keywords
+            results = await self.mongo.search_knowledge(potential_keywords[:5])  # Top 5 keywords
+            
+            # Filter by guild_id
+            if guild_id:
+                results = [
+                    r for r in results 
+                    if r.get('guild_id') == str(guild_id) or r.get('is_global', False)
+                ]
+            
+            if results:
+                knowledge_snippets = []
+                for result in results[:3]:  # Max 3 knowledge items
+                    topic = result.get('topic', '')
+                    knowledge_text = result.get('knowledge', '')
+                    if topic and knowledge_text:
+                        knowledge_snippets.append(f"{topic}: {knowledge_text}")
+                        print(f"[KNOWLEDGE] Found: {topic}")
+                return knowledge_snippets
+            
+            return []
+            
+        except Exception as e:
+            logger = logging.getLogger("ai_chat")
+            logger.error(f"Error getting relevant knowledge for context: {e}")
+            return []
+    
+    async def _get_relevant_knowledge(self, message_content: str) -> Optional[str]:
+        """检索相关知识用于回复。
+        
+        Args:
+            message_content: 消息内容
+            
+        Returns:
+            知识字符串或 None
+        """
+        if not self.mongo or not self.mongo.enabled:
+            return None
+        
+        try:
+            # Extract potential terms from message (reuse auto_learner logic)
+            from chat.knowledge.topics import detect_topic
+            
+            # Detect game context first
+            game_context = self.auto_learner._detect_game_context(message_content)
+            if not game_context:
+                return None
+            
+            # Extract terms
+            potential_terms = self.auto_learner._extract_potential_terms(message_content, game_context)
+            if not potential_terms:
+                return None
+            
+            # Check if we have knowledge about any of these terms
+            for term in potential_terms[:3]:  # Check up to 3 terms
+                knowledge = await self.mongo.get_knowledge(term.lower())
+                if knowledge:
+                    print(f"[KNOWLEDGE] Found knowledge for: {term}")
+                    return f"「{knowledge.get('topic', term)}」{knowledge.get('knowledge', '')}"
+            
+            return None
+            
+        except Exception as e:
+            logger = logging.getLogger("ai_chat")
+            logger.error(f"Error getting relevant knowledge: {e}")
+            return None
+    
     def _post_process_reply(self, text: str) -> str:
         """后处理回复：去除问号、限制长度、添加口癖"""
         # 去除首尾空白和引号
@@ -592,3 +745,75 @@ class AIChatCog(commands.Cog):
                 text = text + k
         
         return text
+    
+    @commands.command(name="learn")
+    async def learn(self, ctx: commands.Context, *, topic: str) -> None:
+        """让 bot 学习某个话题。
+        
+        Usage: !learn 舞萌
+        """
+        # Check if topic is a game topic
+        topic_info = detect_topic(topic)
+        
+        if not topic_info:
+            await ctx.send("这个话题我还不支持学习呢，只能学游戏相关的东西（")
+            return
+        
+        keyword, topic_name, search_query = topic_info
+        
+        # Check if already know about this
+        existing = await self.mongo.get_knowledge(keyword)
+        if existing:
+            last_learned = existing.get('learned_at')
+            use_count = existing.get('use_count', 0)
+            await ctx.send(f"我已经知道「{topic_name}」了，用过 {use_count} 次\n\n{existing['knowledge']}")
+            return
+        
+        # Show "thinking" indicator
+        await ctx.send(f"让我学习一下「{topic_name}」...")
+        
+        # Learn the topic (with guild_id)
+        guild_id = ctx.guild.id if ctx.guild else None
+        knowledge_searcher = KnowledgeSearcher(mongo_manager=self.mongo, guild_id=guild_id)
+        async with ctx.typing():
+            knowledge = await knowledge_searcher.learn_topic(search_query)
+        
+        if not knowledge:
+            await ctx.send("学习失败了，可能是搜不到相关信息（")
+            return
+        
+        # Save to MongoDB
+        success = await self.mongo.save_knowledge(
+            topic=topic_name,
+            keyword=keyword,
+            knowledge=knowledge.summary,
+            sources=knowledge.sources[:3]  # Keep top 3 sources
+        )
+        
+        if success:
+            await ctx.send(f"学到了！现在我知道「{topic_name}」了：\n\n{knowledge.summary}")
+        else:
+            await ctx.send("学到了但是保存失败了（")
+    
+    @commands.command(name="knowledge")
+    async def show_knowledge(self, ctx: commands.Context, *, keyword: str) -> None:
+        """查看 bot 对某个话题的知识。
+        
+        Usage: !knowledge 舞萌
+        """
+        knowledge = await self.mongo.get_knowledge(keyword)
+        
+        if not knowledge:
+            await ctx.send(f"我还不知道「{keyword}」是什么呢，可以用 !learn {keyword} 让我学习")
+            return
+        
+        topic = knowledge.get('topic', keyword)
+        summary = knowledge.get('knowledge', '')
+        use_count = knowledge.get('use_count', 0)
+        learned_at = knowledge.get('learned_at', '')
+        
+        await ctx.send(
+            f"「{topic}」\n\n"
+            f"{summary}\n\n"
+            f"使用次数：{use_count}"
+        )
