@@ -16,6 +16,8 @@ from services.memory_manager import get_memory_manager, MemoryImportance
 from services.user_profiler import get_user_profiler
 from services.app_services import AppServices
 from services.knowledge_v2 import KnowledgeService, KnowledgeCandidateService
+from services.memory_recall import MemoryRecallService
+from services.search_tool import SearchToolService
 from chat.context.context_builder import ContextBuilder, BotState
 from chat.brain.planner import BrainPlanner
 from chat.mood.mood_manager import mood_manager
@@ -45,6 +47,12 @@ class AIChatCog(commands.Cog):
         )
         self.knowledge_candidate_service: KnowledgeCandidateService | None = (
             services.knowledge_candidate_service if services else None
+        )
+        self.memory_recall_service: MemoryRecallService | None = (
+            services.memory_recall_service if services else None
+        )
+        self.search_tool_service: SearchToolService | None = (
+            services.search_tool_service if services else None
         )
         self.context_builder = ContextBuilder(bot_name="菇菇")
         self.brain_planner = services.brain_planner if services else BrainPlanner()
@@ -142,10 +150,7 @@ class AIChatCog(commands.Cog):
             channel_name=message.channel.name if hasattr(message.channel, 'name') else None
         )
         
-        # Check for approved Knowledge v2 snippets before deciding.
-        knowledge_snippets = await self._get_relevant_knowledge_for_context(message.content, guild_id)
-        if knowledge_snippets:
-            conv_context.knowledge_snippets = knowledge_snippets
+        await self._enrich_context_for_message(message, conv_context)
         
         # Let the brain planner decide
         decision = await self.brain_planner.decide_action(
@@ -159,7 +164,9 @@ class AIChatCog(commands.Cog):
             decision.action.value, decision.reasoning, decision.confidence * 100
         )
 
-        if decision.should_reply():
+        if decision.should_search():
+            await self._search_and_reply(message, decision.tool_query or message.content, conv_context)
+        elif decision.should_reply():
             await self._interrupt(message, conv_context=conv_context)
         elif decision.should_react():
             await self._react_to_message(message)
@@ -444,10 +451,7 @@ class AIChatCog(commands.Cog):
         
         _log.debug("[STYLE] 选择回复风格: %s", reply_style.value)
 
-        conv_context.knowledge_snippets = await self._get_relevant_knowledge_for_context(
-            message.content,
-            guild_id,
-        )
+        await self._enrich_context_for_message(message, conv_context)
 
         prompt = self.reply_generator.generate_prompt(
             context=conv_context,
@@ -478,6 +482,51 @@ class AIChatCog(commands.Cog):
 
         await message.channel.send(reply)
         _log.info("[INTERRUPT] 已插话 (%s): %s", reply_style.value, reply)
+
+    async def _search_and_reply(
+        self,
+        message: discord.Message,
+        query: str,
+        conv_context,
+    ) -> None:
+        """Run a temporary search and reply without writing knowledge."""
+        if not self.search_tool_service:
+            await self._interrupt(message, conv_context=conv_context)
+            return
+
+        guild_id = message.guild.id
+        channel_id = message.channel.id
+        context_key = (guild_id, channel_id)
+        now = time.time()
+        if now - self.last_reply_times.get(context_key, 0) < self.REPLY_COOLDOWN_SECONDS:
+            return
+
+        async with message.channel.typing():
+            result = await self.search_tool_service.search_for_reply(query, guild_id)
+
+            if not result.ok:
+                reply = "我刚查了下，没找到靠谱来源（"
+            else:
+                conv_context.knowledge_snippets = [
+                    *(conv_context.knowledge_snippets or []),
+                    result.format_for_prompt(),
+                ]
+                prompt = self.reply_generator.generate_prompt(
+                    context=conv_context,
+                    style=ReplyStyle.ENGAGED,
+                    bot_mood=mood_manager.get_mood_state(guild_id).current_mood,
+                    has_image=False,
+                )
+                session = await self.sessions.get_session_async(guild_id)
+                reply = await self.engine.generate_reply(prompt, session=session)
+                await self.sessions.save_session_async(guild_id, session)
+                reply = self._post_process_reply(reply)
+
+        self.last_reply_times[context_key] = time.time()
+        if context_key in self.joke_state:
+            self.joke_state[context_key]['last_reply_time'] = self.last_reply_times[context_key]
+        mood_manager.apply_bot_reply_cost(guild_id)
+        await message.channel.send(reply)
     
     async def _react_to_message(self, message: discord.Message):
         """执行反应（添加emoji）"""
@@ -565,7 +614,45 @@ class AIChatCog(commands.Cog):
         _log.debug("[INTERRUPT] 延迟 %.1fs 回复 mention", delay)
         await asyncio.sleep(delay)
 
-        prompt = f"有人 @ 你说：{content}\n\n（像普通群友一样直接回应，15字内。不要装高冷或装没看见，要直接回应内容。）"
+        recent = self.recent_messages.get(context_key, [])
+        mood_state = mood_manager.get_mood_state(guild_id)
+        bot_state = BotState(
+            mood=mood_state.current_mood.value,
+            bot_focus_count=state['bot_focus_count'],
+            last_reply_time=state['last_reply_time'],
+            cooldown_count=state['cooldown'],
+            recent_joke=state['recent_joke']
+        )
+        conv_context = self.context_builder.build_from_message_data(
+            message_data=recent[-10:],
+            bot_state=bot_state,
+            bot_user_id=self.bot.user.id,
+            guild_name=message.guild.name if message.guild else None,
+            channel_name=message.channel.name if hasattr(message.channel, 'name') else None
+        )
+        await self._enrich_context_for_message(message, conv_context)
+
+        if (
+            self.services
+            and self.services.config.search_action_enabled
+            and self.search_tool_service
+            and self.brain_planner._should_search(content)
+        ):
+            await self._search_and_reply(message, content, conv_context)
+            return
+
+        memory_context = ""
+        if conv_context.memory_snippets:
+            memory_context = "\n\n相关记忆：\n" + "\n".join(
+                f"- {item}" for item in conv_context.memory_snippets[:3]
+            )
+
+        prompt = (
+            f"有人 @ 你说：{content}"
+            f"{memory_context}\n\n"
+            "（像普通群友一样直接回应，15字内。不要装高冷或装没看见，要直接回应内容。"
+            "如果用了记忆，要自然地说，不要像在读档案。）"
+        )
 
         prompt = await self._append_image_descriptions(prompt, message)
 
@@ -586,6 +673,30 @@ class AIChatCog(commands.Cog):
 
         await message.channel.send(reply)
         _log.info("[INTERRUPT] 回复 mention: %s", reply)
+
+    async def _enrich_context_for_message(self, message: discord.Message, conv_context) -> None:
+        guild_id = message.guild.id if message.guild else None
+        channel_id = message.channel.id if message.channel else None
+
+        if (
+            self.services
+            and self.services.config.active_memory_recall
+            and self.memory_recall_service
+            and guild_id is not None
+        ):
+            conv_context.memory_snippets = await self.memory_recall_service.retrieve(
+                query=message.content,
+                user_id=message.author.id,
+                guild_id=guild_id,
+                channel_id=channel_id,
+                limit=self.services.config.memory_recall_limit,
+            )
+
+        if guild_id is not None:
+            conv_context.knowledge_snippets = await self._get_relevant_knowledge_for_context(
+                message.content,
+                guild_id,
+            )
     
     async def _append_image_descriptions(self, prompt: str, message: discord.Message) -> str:
         """如果消息有图片且 ImageDescriber 可用，把描述追加到 prompt 末尾。"""

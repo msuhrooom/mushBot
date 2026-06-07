@@ -29,6 +29,11 @@ class Config:
     vision_api_key: str = ""
     vision_model: str = "gemini-2.0-flash"
     vision_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    active_memory_recall: bool = True
+    memory_recall_limit: int = 3
+    search_action_enabled: bool = False
+    search_action_only_mentioned: bool = False
+    search_action_cache_seconds: int = 60
 
 
 def load_config() -> Config:
@@ -81,6 +86,32 @@ def load_config() -> Config:
         "VISION_BASE_URL",
         "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
     )
+    active_memory_recall = os.getenv("ACTIVE_MEMORY_RECALL", "true").lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    try:
+        memory_recall_limit = int(os.getenv("MEMORY_RECALL_LIMIT", "3"))
+    except ValueError:
+        memory_recall_limit = 3
+    search_action_enabled = os.getenv("SEARCH_ACTION_ENABLED", "false").lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    search_action_only_mentioned = os.getenv("SEARCH_ACTION_ONLY_MENTIONED", "false").lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    try:
+        search_action_cache_seconds = int(os.getenv("SEARCH_ACTION_CACHE_SECONDS", "60"))
+    except ValueError:
+        search_action_cache_seconds = 60
 
     return Config(
         token=token,
@@ -98,4 +129,9 @@ def load_config() -> Config:
         vision_api_key=vision_api_key,
         vision_model=vision_model,
         vision_base_url=vision_base_url,
+        active_memory_recall=active_memory_recall,
+        memory_recall_limit=max(0, memory_recall_limit),
+        search_action_enabled=search_action_enabled,
+        search_action_only_mentioned=search_action_only_mentioned,
+        search_action_cache_seconds=max(0, search_action_cache_seconds),
     )

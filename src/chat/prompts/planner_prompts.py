@@ -8,7 +8,7 @@ PLANNER_CORE = """你是「{bot_name}」的决策系统。判断是否应该参�
 - 如果看到 @菇菇 标记，说明该消息在@你或回复你
 - 如果消息中的@不是你的ID，说明不是在@你
 
-输出格式：{{"action": "reply/react/no_reply", "reasoning": "一句话理由"}}"""
+输出格式：{{"action": "reply/react/no_reply/search", "reasoning": "一句话理由", "tool_query": "需要搜索时填写查询词"}}"""
 
 # Identity context for planner
 PLANNER_IDENTITY = """你的身份：
@@ -31,6 +31,12 @@ SHOULD_REACT_RULES = """**可以反应 (react)：**
 2. **最新消息**表达了强烈的情绪（非常好笑、非常惊讶、很赞同等）
 3. 想表达明确的态度或情感，但不需要用语言表达
 4. **注意**：不要对日常口癖、随口的话、普通聊天内容 react。只在情绪比较明显、值得反应时才 react"""
+
+SHOULD_SEARCH_RULES = """**应该搜索 (search)：**
+1. 最新消息在问明显时效信息，例如今天/现在/最新/活动/更新/版本/新闻/价格/开服/维护/限时
+2. 静态知识可能过期，直接回答容易瞎编
+3. `tool_query` 写成简短搜索词，不要写解释
+4. 不要为了普通百科问题搜索；普通问题用 reply 或 no_reply"""
 
 # Decision rules - when not to respond
 SHOULD_NOT_REPLY_RULES = """**不应响应 (no_reply)：**
@@ -84,6 +90,7 @@ def format_planner_system_prompt(
         parts.append("\n判断标准：")
         parts.append("\n" + SHOULD_REPLY_RULES)
         parts.append("\n" + SHOULD_REACT_RULES)
+        parts.append("\n" + SHOULD_SEARCH_RULES)
         parts.append("\n" + SHOULD_NOT_REPLY_RULES)
     
     if include_personality:
@@ -113,6 +120,7 @@ PLANNER_USER_PROMPT = """**关注最新一条消息，你想如何响应？**
 决策原则：
 - ❗ **理解不确定** → no_reply (最高优先级)
 - 有实质内容且完全理解 → reply
+- 明显需要最新信息 → search
 - 只有表情/极短反应 → react 或 no_reply
 - 简单确认/无价值 → no_reply
 
