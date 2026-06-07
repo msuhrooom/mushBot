@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime
 import logging
+import random
+from pathlib import Path
 from typing import Optional
 
 import discord
@@ -18,6 +20,9 @@ logger = logging.getLogger("daily_news")
 FORUM_NAME = "每日新闻"
 MAX_MESSAGES = 120
 MAX_MSG_LEN = 120
+
+# assets/news_images/ relative to the project root (two levels above this file)
+_NEWS_IMAGES_DIR = Path(__file__).parents[2] / "assets" / "news_images"
 
 
 class DailyNewsCog(commands.Cog):
@@ -64,8 +69,16 @@ class DailyNewsCog(commands.Cog):
             logger.exception("[daily_news] LLM generation failed for guild %s", guild.name)
             return
 
+        cover = self._pick_cover_image()
         try:
-            await forum.create_thread(name=title[:100], content=body)
+            if cover:
+                await forum.create_thread(
+                    name=title[:100],
+                    content=body,
+                    file=discord.File(cover),
+                )
+            else:
+                await forum.create_thread(name=title[:100], content=body)
             logger.info("[daily_news] Posted: %s", title)
         except discord.HTTPException:
             logger.exception("[daily_news] Failed to post to forum in guild %s", guild.name)
@@ -142,6 +155,14 @@ class DailyNewsCog(commands.Cog):
 
         title, body = self._parse_output(content, today)
         return title, body
+
+    @staticmethod
+    def _pick_cover_image() -> Optional[Path]:
+        """Return a random image path from assets/news_images/, or None if unavailable."""
+        if not _NEWS_IMAGES_DIR.is_dir():
+            return None
+        images = list(_NEWS_IMAGES_DIR.glob("*.[jJpPgGwWbB][pPnNiI][gGfFeE]*"))
+        return random.choice(images) if images else None
 
     @staticmethod
     def _parse_output(content: str, today: str) -> tuple[str, str]:
