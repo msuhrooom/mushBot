@@ -1,59 +1,86 @@
-"""Knowledge base management commands for Discord bot."""
+"""Knowledge v2 management commands for the Discord bot."""
 
+from __future__ import annotations
+
+from datetime import datetime
+from io import BytesIO
+import json
 import logging
-import discord
 from typing import Optional
+
+import discord
 from discord.ext import commands
 
 from config import Config
+from services.app_services import AppServices
 from services.mongodb_manager import get_mongodb_manager
-from services.knowledge_router import get_knowledge_router, KnowledgeDomain
-from services.ai_engine import AIEngine
+from services.knowledge_v2 import (
+    CandidateStatus,
+    KnowledgeCandidateRepository,
+    KnowledgeCandidateService,
+    KnowledgeDomain,
+    KnowledgeEntry,
+    KnowledgeEntryRepository,
+    KnowledgeService,
+)
 
 logger = logging.getLogger("knowledge_admin")
 
-# 管理员用户ID - 只有这个用户可以使用知识库管理命令
 ADMIN_USER_ID = 770774543148384256
 
 
 class KnowledgeAdminCog(commands.Cog):
-    """知识库管理命令集"""
-    
-    def __init__(self, bot: commands.Bot, cfg: Config) -> None:
+    """Knowledge v2 command adapter.
+
+    Legacy command names are preserved, but all reads/writes use v2
+    ``knowledge_entries`` and ``knowledge_candidates`` collections.
+    """
+
+    def __init__(
+        self,
+        bot: commands.Bot,
+        cfg: Config,
+        services: AppServices | None = None,
+    ) -> None:
         self.bot = bot
         self.cfg = cfg
-        self.mongo = get_mongodb_manager()
-        self.ai_engine = AIEngine()
-        self.knowledge_router = None
-        
-        if self.mongo.enabled:
-            self.knowledge_router = get_knowledge_router(self.mongo, self.ai_engine)
-            logger.info("Knowledge Admin Cog initialized with MongoDB")
+        self.services = services
+
+        if services:
+            self.entry_repo = services.knowledge_entries
+            self.candidate_repo = services.knowledge_candidates
+            self.knowledge_service = services.knowledge_service
+            self.candidate_service = services.knowledge_candidate_service
         else:
-            logger.warning("Knowledge Admin Cog initialized without MongoDB - commands will be limited")
-    
+            mongo = get_mongodb_manager()
+            self.entry_repo = KnowledgeEntryRepository(mongo)
+            self.candidate_repo = KnowledgeCandidateRepository(mongo)
+            self.knowledge_service = KnowledgeService(self.entry_repo)
+            self.candidate_service = KnowledgeCandidateService(
+                self.candidate_repo,
+                self.knowledge_service,
+            )
+
     def _check_admin(self, user_id: int) -> bool:
-        """检查用户是否为supreme管理员 (hardcoded admin)"""
         return user_id == ADMIN_USER_ID
-    
+
     def _check_server_admin(self, ctx: commands.Context) -> bool:
-        """检查用户是否为服务器管理员或supreme管理员
-        
-        Supreme管理员 (hardcoded admin) 可以管理所有服务器
-        服务器管理员只能管理自己的服务器
-        """
-        # Supreme管理员拥有所有权限
         if self._check_admin(ctx.author.id):
             return True
-        
-        # 检查是否为服务器管理员
-        if ctx.guild and ctx.author.guild_permissions.administrator:
-            return True
-        
-        return False
-    
-    # ===== 游戏知识库命令 =====
-    
+        return bool(ctx.guild and ctx.author.guild_permissions.administrator)
+
+    @staticmethod
+    def _guild_id(ctx: commands.Context) -> Optional[int]:
+        return ctx.guild.id if ctx.guild else None
+
+    async def _require_server_admin(self, ctx: commands.Context) -> bool:
+        if not self._check_server_admin(ctx):
+            await ctx.send("权限不足：只有服务器管理员可以管理知识库")
+            return False
+        return True
+
+    # ===== Approved knowledge commands =====
+
     @commands.command(name="kb_add_game")
     async def add_game_knowledge(
         self,
@@ -61,986 +88,514 @@ class KnowledgeAdminCog(commands.Cog):
         keyword: str,
         topic: str,
         knowledge: str,
-        game_type: str
-    ):
-        """添加游戏知识条目
-        
-        用法: !kb_add_game <keyword> <topic> <knowledge> <game_type>
-        权限: Supreme管理员 或 服务器管理员
+        game_type: str,
+    ) -> None:
+        """Add approved game knowledge.
+
+        Usage: !kb_add_game <keyword> <topic> <knowledge> <game_type>
         """
-        # 权限检查
-        if not self._check_server_admin(ctx):
-            await ctx.send("❌ 权限不足：只有Supreme管理员或服务器管理员可以使用此命令")
+        if not await self._require_server_admin(ctx):
             return
-        
-        if not self.mongo.enabled:
-            await ctx.send("❌ MongoDB未启用，无法使用此功能")
-            return
-        
-        try:
-            guild_id = ctx.guild.id if ctx.guild else None
-            success = await self.knowledge_router.add_game_knowledge(
-                keyword=keyword,
-                topic=topic,
-                knowledge=knowledge,
-                game_type=game_type,
-                guild_id=guild_id,
-                sources=[f"manual_add_by_{ctx.author.id}"]
-            )
-            
-            if success:
-                embed = discord.Embed(
-                    title="✅ 游戏知识已添加",
-                    color=discord.Color.green()
-                )
-                embed.add_field(name="关键词", value=keyword, inline=False)
-                embed.add_field(name="主题", value=topic, inline=False)
-                embed.add_field(name="游戏", value=game_type, inline=True)
-                embed.add_field(name="内容", value=knowledge[:100] + "..." if len(knowledge) > 100 else knowledge, inline=False)
-                
-                await ctx.send(embed=embed)
-            else:
-                await ctx.send("❌ 添加失败，请检查数据库连接")
-                
-        except Exception as e:
-            logger.error(f"Error adding game knowledge: {e}")
-            await ctx.send(f"❌ 添加失败: {e}")
-    
+
+        entry = await self.knowledge_service.add_manual_entry(
+            keyword=keyword,
+            content=knowledge,
+            domain=KnowledgeDomain.GAME.value,
+            category=game_type,
+            guild_id=self._guild_id(ctx),
+            created_by=ctx.author.id,
+            aliases=[topic] if topic.lower() != keyword.lower() else [],
+            source_type=f"manual_add_by_{ctx.author.id}",
+        )
+        await ctx.send(embed=self._entry_embed("游戏知识已添加", entry))
+
     @commands.command(name="kb_search_game")
     async def search_game_knowledge(
         self,
         ctx: commands.Context,
         query: str,
-        game_type: Optional[str] = None
-    ):
-        """搜索游戏知识
-        
-        用法: !kb_search_game <query> [game_type]
-        """
-        if not self.mongo.enabled:
-            await ctx.send("❌ MongoDB未启用，无法使用此功能")
-            return
-        
-        try:
-            guild_id = ctx.guild.id if ctx.guild else None
-            
-            # 构建查询条件
-            query_filter = {
-                "$or": [
-                    {"guild_id": str(guild_id) if guild_id else None},
-                    {"is_global": True}
-                ]
-            }
-            if game_type:
-                query_filter["game_type"] = game_type.lower()
-            
-            # 关键词匹配
-            keywords = query.lower().split()
-            if keywords:
-                query_filter["keyword"] = {"$in": keywords}
-            
-            cursor = self.mongo.db.game_knowledge.find(query_filter).limit(10)
-            results = await cursor.to_list(length=10)
-            
-            if not results:
-                await ctx.send(f"❌ 没有找到与 '{query}' 相关的游戏知识")
-                return
-            
-            embed = discord.Embed(
-                title=f"🎮 游戏知识搜索结果",
-                description=f"搜索: `{query}`" + (f" | 游戏: `{game_type}`" if game_type else ""),
-                color=discord.Color.blue()
-            )
-            
-            for idx, result in enumerate(results[:5], 1):
-                game_tag = result.get('game_type', 'unknown')
-                keyword = result.get('keyword', 'N/A')
-                topic = result.get('topic', 'N/A')
-                knowledge = result.get('knowledge', 'N/A')
-                
-                field_value = f"**关键词:** {keyword}\n**内容:** {knowledge[:100]}{'...' if len(knowledge) > 100 else ''}"
-                embed.add_field(
-                    name=f"{idx}. [{game_tag}] {topic}",
-                    value=field_value,
-                    inline=False
-                )
-            
-            if len(results) > 5:
-                embed.set_footer(text=f"还有 {len(results) - 5} 条结果未显示")
-            
-            await ctx.send(embed=embed)
-            
-        except Exception as e:
-            logger.error(f"Error searching game knowledge: {e}")
-            await ctx.send(f"❌ 搜索失败: {e}")
-    
+        game_type: Optional[str] = None,
+    ) -> None:
+        """Search approved game knowledge."""
+        entries = await self.knowledge_service.search_entries(
+            query,
+            self._guild_id(ctx),
+            domain=KnowledgeDomain.GAME.value,
+            category=game_type,
+            limit=10,
+        )
+        await self._send_entries(ctx, entries, f"游戏知识搜索：{query}")
+
     @commands.command(name="kb_delete_game")
-    async def delete_game_knowledge(
-        self,
-        ctx: commands.Context,
-        keyword: str
-    ):
-        """删除游戏知识
-        
-        用法: !kb_delete_game <keyword>
-        权限: Supreme管理员 (所有服务器) 或 服务器管理员 (仅本服务器)
-        """
-        # 权限检查
-        if not self._check_server_admin(ctx):
-            await ctx.send("❌ 权限不足：只有Supreme管理员或服务器管理员可以使用此命令")
+    async def delete_game_knowledge(self, ctx: commands.Context, keyword: str) -> None:
+        """Delete a guild-scoped game entry by keyword."""
+        if not await self._require_server_admin(ctx):
             return
-        
-        if not self.mongo.enabled:
-            await ctx.send("❌ MongoDB未启用，无法使用此功能")
-            return
-        
-        try:
-            guild_id = ctx.guild.id if ctx.guild else None
-            
-            # 先查找条目 (只在当前服务器)
-            entry = await self.mongo.db.game_knowledge.find_one({
-                "keyword": keyword.lower(),
-                "guild_id": str(guild_id) if guild_id else None
-            })
-            
-            if not entry:
-                await ctx.send(f"❌ 没有找到关键词为 '{keyword}' 的知识条目")
-                return
-            
-            # 删除条目 (只删除当前服务器的)
-            result = await self.mongo.db.game_knowledge.delete_one({
-                "keyword": keyword.lower(),
-                "guild_id": str(guild_id) if guild_id else None
-            })
-            
-            if result.deleted_count > 0:
-                embed = discord.Embed(
-                    title="✅ 游戏知识已删除",
-                    color=discord.Color.red()
-                )
-                embed.add_field(name="关键词", value=keyword, inline=False)
-                embed.add_field(name="主题", value=entry.get('topic', 'N/A'), inline=False)
-                embed.add_field(name="游戏", value=entry.get('game_type', 'N/A'), inline=True)
-                
-                await ctx.send(embed=embed)
-            else:
-                await ctx.send("❌ 删除失败")
-                
-        except Exception as e:
-            logger.error(f"Error deleting game knowledge: {e}")
-            await ctx.send(f"❌ 删除失败: {e}")
-    
-    # ===== 网络黑话/梗库命令 =====
-    
+
+        deleted = await self.entry_repo.delete_by_keyword(
+            keyword,
+            self._guild_id(ctx),
+            domain=KnowledgeDomain.GAME.value,
+        )
+        if deleted:
+            await ctx.send(f"已删除 `{keyword}` 的游戏知识")
+        else:
+            await ctx.send(f"没有找到本服务器的 `{keyword}` 游戏知识")
+
     @commands.command(name="kb_add_slang")
-    async def add_slang(
-        self,
-        ctx: commands.Context,
-        keyword: str,
-        *,
-        meaning: str
-    ):
-        """添加网络黑话
-        
-        用法: !kb_add_slang <keyword> <meaning>
-        权限: Supreme管理员 或 服务器管理员
-        """
-        # 权限检查
-        if not self._check_server_admin(ctx):
-            await ctx.send("❌ 权限不足：只有Supreme管理员或服务器管理员可以使用此命令")
+    async def add_slang(self, ctx: commands.Context, keyword: str, *, meaning: str) -> None:
+        """Add approved slang knowledge."""
+        if not await self._require_server_admin(ctx):
             return
-        
-        if not self.mongo.enabled:
-            await ctx.send("❌ MongoDB未启用，无法使用此功能")
-            return
-        
-        try:
-            guild_id = ctx.guild.id if ctx.guild else None
-            success = await self.knowledge_router.add_slang_to_db(
-                keyword=keyword,
-                meaning=meaning,
-                guild_id=guild_id,
-                source=f"manual_add_by_{ctx.author.id}"
-            )
-            
-            if success:
-                embed = discord.Embed(
-                    title="✅ 黑话已添加",
-                    color=discord.Color.green()
-                )
-                embed.add_field(name="关键词", value=keyword, inline=False)
-                embed.add_field(name="含义", value=meaning, inline=False)
-                
-                await ctx.send(embed=embed)
-            else:
-                await ctx.send("❌ 添加失败，请检查数据库连接")
-                
-        except Exception as e:
-            logger.error(f"Error adding slang: {e}")
-            await ctx.send(f"❌ 添加失败: {e}")
-    
+
+        entry = await self.knowledge_service.add_manual_entry(
+            keyword=keyword,
+            content=meaning,
+            domain=KnowledgeDomain.SLANG.value,
+            category="slang",
+            guild_id=self._guild_id(ctx),
+            created_by=ctx.author.id,
+            source_type=f"manual_add_by_{ctx.author.id}",
+        )
+        await ctx.send(embed=self._entry_embed("黑话已添加", entry))
+
     @commands.command(name="kb_search_slang")
-    async def search_slang(
-        self,
-        ctx: commands.Context,
-        *,
-        query: str
-    ):
-        """搜索网络黑话
-        
-        用法: !kb_search_slang <query>
-        """
-        if not self.mongo.enabled:
-            await ctx.send("❌ MongoDB未启用，无法使用此功能")
-            return
-        
-        try:
-            guild_id = ctx.guild.id if ctx.guild else None
-            
-            # 模糊搜索 (当前服务器 + 全局)
-            cursor = self.mongo.db.internet_slang.find({
-                "keyword": {"$regex": query, "$options": "i"},
-                "$or": [
-                    {"guild_id": str(guild_id) if guild_id else None},
-                    {"is_global": True}
-                ]
-            }).limit(10)
-            
-            results = await cursor.to_list(length=10)
-            
-            if not results:
-                await ctx.send(f"❌ 没有找到与 '{query}' 相关的黑话")
-                return
-            
-            embed = discord.Embed(
-                title=f"💬 黑话搜索结果",
-                description=f"搜索: `{query}`",
-                color=discord.Color.purple()
-            )
-            
-            for idx, result in enumerate(results[:10], 1):
-                keyword = result.get('keyword', 'N/A')
-                meaning = result.get('meaning', 'N/A')
-                use_count = result.get('use_count', 0)
-                
-                embed.add_field(
-                    name=f"{idx}. {keyword}",
-                    value=f"{meaning}\n*使用次数: {use_count}*",
-                    inline=False
-                )
-            
-            await ctx.send(embed=embed)
-            
-        except Exception as e:
-            logger.error(f"Error searching slang: {e}")
-            await ctx.send(f"❌ 搜索失败: {e}")
-    
+    async def search_slang(self, ctx: commands.Context, *, query: str) -> None:
+        """Search approved slang knowledge."""
+        entries = await self.knowledge_service.search_entries(
+            query,
+            self._guild_id(ctx),
+            domain=KnowledgeDomain.SLANG.value,
+            limit=10,
+        )
+        await self._send_entries(ctx, entries, f"黑话搜索：{query}")
+
     @commands.command(name="kb_delete_slang")
-    async def delete_slang(
+    async def delete_slang(self, ctx: commands.Context, *, keyword: str) -> None:
+        """Delete a guild-scoped slang entry by keyword."""
+        if not await self._require_server_admin(ctx):
+            return
+
+        deleted = await self.entry_repo.delete_by_keyword(
+            keyword,
+            self._guild_id(ctx),
+            domain=KnowledgeDomain.SLANG.value,
+        )
+        if deleted:
+            await ctx.send(f"已删除 `{keyword}` 的黑话")
+        else:
+            await ctx.send(f"没有找到本服务器的 `{keyword}` 黑话")
+
+    # ===== Candidate review commands =====
+
+    @commands.command(name="kb_candidates")
+    async def list_candidates(
         self,
         ctx: commands.Context,
-        *,
-        keyword: str
-    ):
-        """删除网络黑话
-        
-        用法: !kb_delete_slang <keyword>
-        权限: Supreme管理员 (所有服务器) 或 服务器管理员 (仅本服务器)
+        mode: str = "pending",
+        limit: int = 10,
+    ) -> None:
+        """List knowledge candidates.
+
+        Usage: !kb_candidates [all|pending] [limit]
         """
-        # 权限检查
-        if not self._check_server_admin(ctx):
-            await ctx.send("❌ 权限不足：只有Supreme管理员或服务器管理员可以使用此命令")
+        status = CandidateStatus.PENDING.value
+        title = "待审核知识候选"
+        if mode.isdigit():
+            limit = int(mode)
+            mode = "pending"
+        elif mode.lower() == "all":
+            status = None
+            title = "知识候选审核记录"
+        elif mode.lower() != "pending":
+            await ctx.send("用法：`!kb_candidates [pending|all] [limit]`")
             return
-        
-        if not self.mongo.enabled:
-            await ctx.send("❌ MongoDB未启用，无法使用此功能")
+
+        candidates = await self.candidate_repo.list_by_status(
+            self._guild_id(ctx),
+            status,
+            limit=max(1, min(limit, 25)),
+        )
+        if not candidates:
+            await ctx.send("暂无候选")
             return
-        
-        try:
-            guild_id = ctx.guild.id if ctx.guild else None
-            
-            # 先查找条目 (只在当前服务器)
-            entry = await self.mongo.db.internet_slang.find_one({
-                "keyword": keyword.lower(),
-                "guild_id": str(guild_id) if guild_id else None
-            })
-            
-            if not entry:
-                await ctx.send(f"❌ 没有找到关键词为 '{keyword}' 的黑话条目")
-                return
-            
-            # 删除条目 (只删除当前服务器的)
-            result = await self.mongo.db.internet_slang.delete_one({
-                "keyword": keyword.lower(),
-                "guild_id": str(guild_id) if guild_id else None
-            })
-            
-            if result.deleted_count > 0:
-                embed = discord.Embed(
-                    title="✅ 黑话已删除",
-                    color=discord.Color.red()
-                )
-                embed.add_field(name="关键词", value=keyword, inline=False)
-                embed.add_field(name="含义", value=entry.get('meaning', 'N/A'), inline=False)
-                
-                await ctx.send(embed=embed)
-            else:
-                await ctx.send("❌ 删除失败")
-                
-        except Exception as e:
-            logger.error(f"Error deleting slang: {e}")
-            await ctx.send(f"❌ 删除失败: {e}")
-    
-    # ===== 统计和管理命令 =====
-    
-    @commands.command(name="kb_stats")
-    async def knowledge_stats(self, ctx: commands.Context):
-        """查看知识库统计
-        
-        用法: !kb_stats
-        """
-        if not self.mongo.enabled:
-            await ctx.send("❌ MongoDB未启用，无法使用此功能")
-            return
-        
-        try:
-            guild_id = ctx.guild.id if ctx.guild else None
-            
-            # 统计各个知识库的条目数量 (当前服务器 + 全局)
-            guild_filter = {
-                "$or": [
-                    {"guild_id": str(guild_id) if guild_id else None},
-                    {"is_global": True}
-                ]
-            }
-            game_count = await self.mongo.db.game_knowledge.count_documents(guild_filter)
-            slang_count = await self.mongo.db.internet_slang.count_documents(guild_filter)
-            memory_count = await self.mongo.db.user_memories.count_documents(guild_filter)
-            
-            # 获取游戏分类统计
-            game_pipeline = [
-                {"$match": guild_filter},
-                {"$group": {"_id": "$game_type", "count": {"$sum": 1}}},
-                {"$sort": {"count": -1}}
-            ]
-            game_types = await self.mongo.db.game_knowledge.aggregate(game_pipeline).to_list(length=20)
-            
-            # 获取最常用黑话
-            slang_pipeline = [
-                {"$match": guild_filter},
-                {"$sort": {"use_count": -1}},
-                {"$limit": 5}
-            ]
-            top_slang = await self.mongo.db.internet_slang.aggregate(slang_pipeline).to_list(length=5)
-            
-            embed = discord.Embed(
-                title="📊 知识库统计",
-                color=discord.Color.gold()
-            )
-            
-            # 总体统计
+
+        embed = discord.Embed(title=title, color=discord.Color.gold())
+        for candidate in candidates[:10]:
             embed.add_field(
-                name="📚 总体统计",
-                value=f"🎮 游戏知识: **{game_count}** 条\n💬 网络黑话: **{slang_count}** 条\n🧠 用户记忆: **{memory_count}** 条",
-                inline=False
+                name=f"{candidate.candidate_id} · {candidate.keyword} · {candidate.status}",
+                value=(
+                    f"{candidate.proposed_domain}/{candidate.proposed_category}\n"
+                    f"risk={candidate.risk_level}, action={candidate.auto_action}, "
+                    f"confidence={candidate.confidence:.2f}\n"
+                    f"{candidate.summary[:160]}{'...' if len(candidate.summary) > 160 else ''}"
+                ),
+                inline=False,
             )
-            
-            # 游戏分类统计
-            if game_types:
-                game_breakdown = "\n".join([
-                    f"• {gt['_id']}: {gt['count']} 条"
-                    for gt in game_types[:10]
-                ])
-                embed.add_field(
-                    name="🎮 游戏分类 (Top 10)",
-                    value=game_breakdown or "无",
-                    inline=False
-                )
-            
-            # 热门黑话
-            if top_slang:
-                slang_breakdown = "\n".join([
-                    f"• {sl.get('keyword', 'N/A')}: {sl.get('use_count', 0)} 次"
-                    for sl in top_slang
-                ])
-                embed.add_field(
-                    name="🔥 热门黑话 (Top 5)",
-                    value=slang_breakdown or "无",
-                    inline=False
-                )
-            
-            await ctx.send(embed=embed)
-            
-        except Exception as e:
-            logger.error(f"Error getting knowledge stats: {e}")
-            await ctx.send(f"❌ 获取统计失败: {e}")
-    
-    @commands.command(name="kb_list_games")
-    async def list_game_types(self, ctx: commands.Context):
-        """列出所有渨戏类型
-        
-        用法: !kb_list_games
-        """
-        if not self.mongo.enabled:
-            await ctx.send("❌ MongoDB未启用，无法使用此功能")
+        await ctx.send(embed=embed)
+
+    @commands.command(name="kb_candidate")
+    async def show_candidate(self, ctx: commands.Context, candidate_id: str) -> None:
+        """Show a knowledge candidate."""
+        candidate = await self.candidate_repo.find_by_id(candidate_id)
+        if not candidate:
+            await ctx.send(f"没有找到候选 `{candidate_id}`")
             return
-        
-        try:
-            guild_id = ctx.guild.id if ctx.guild else None
-            
-            # 获取当前服务器的渨戏类型
-            guild_filter = {
-                "$or": [
-                    {"guild_id": str(guild_id) if guild_id else None},
-                    {"is_global": True}
-                ]
-            }
-            game_types = await self.mongo.db.game_knowledge.distinct("game_type", guild_filter)
-            
-            # 过滤掉 None 值
-            game_types = [gt for gt in game_types if gt is not None]
-            
-            if not game_types:
-                await ctx.send("❌ 数据库中暂无有效的游戏类型（可能存在game_type为空的条目）")
-                return
-            
-            embed = discord.Embed(
-                title="🎮 游戏类型列表",
-                description=f"共 **{len(game_types)}** 种渨戏",
-                color=discord.Color.blue()
-            )
-            
-            # 按字母排序
-            game_types_sorted = sorted(game_types)
-            
-            # 分批显示（每批25个，Discord限制）
-            batch_size = 25
-            for i in range(0, len(game_types_sorted), batch_size):
-                batch = game_types_sorted[i:i+batch_size]
-                games_list = "\n".join([f"• {game}" for game in batch])
-                
-                embed.add_field(
-                    name=f"渨戏 ({i+1}-{min(i+batch_size, len(game_types_sorted))})",
-                    value=games_list,
-                    inline=True
-                )
-            
-            await ctx.send(embed=embed)
-            
-        except Exception as e:
-            logger.error(f"Error listing game types: {e}")
-            await ctx.send(f"❌ 获取渨戏列表失败: {e}")
-    
-    @commands.command(name="kb_export_game")
-    async def export_game_knowledge(
+        await ctx.send(embed=self._candidate_embed(candidate))
+
+    @commands.command(name="kb_approve")
+    async def approve_candidate(self, ctx: commands.Context, candidate_id: str) -> None:
+        """Approve a pending candidate into approved knowledge."""
+        if not await self._require_server_admin(ctx):
+            return
+
+        entry = await self.candidate_service.approve(candidate_id, ctx.author.id)
+        if not entry:
+            await ctx.send(f"候选 `{candidate_id}` 不存在或已经审核过")
+            return
+        await ctx.send(embed=self._entry_embed("候选已批准", entry))
+
+    @commands.command(name="kb_reject")
+    async def reject_candidate(
         self,
         ctx: commands.Context,
+        candidate_id: str,
         *,
-        game_type: str
-    ):
-        """导出渨戏知识为JSON
-        
-        用法: !kb_export_game <game_type>
-        权限: Supreme管理员 或 服务器管理员
-        """
-        # 权限检查
-        if not self._check_server_admin(ctx):
-            await ctx.send("❌ 权限不足：只有Supreme管理员或服务器管理员可以使用此命令")
+        reason: str = "未说明原因",
+    ) -> None:
+        """Reject a pending candidate."""
+        if not await self._require_server_admin(ctx):
             return
-        
-        if not self.mongo.enabled:
-            await ctx.send("❌ MongoDB未启用，无法使用此功能")
-            return
-        
-        try:
-            import json
-            from datetime import datetime
-            guild_id = ctx.guild.id if ctx.guild else None
-            
-            # 查找所有该渨戏的知识 (当前服务器)
-            cursor = self.mongo.db.game_knowledge.find({
-                "game_type": game_type.lower(),
-                "guild_id": str(guild_id) if guild_id else None
-            })
-            results = await cursor.to_list(length=1000)
-            
-            if not results:
-                await ctx.send(f"❌ 没有找到渨戏类型为 '{game_type}' 的知识")
-                return
-            
-            # 清理数据（移除MongoDB内部字段）
-            export_data = []
-            for doc in results:
-                cleaned_doc = {
-                    "keyword": doc.get("keyword"),
-                    "topic": doc.get("topic"),
-                    "knowledge": doc.get("knowledge"),
-                    "game_type": doc.get("game_type"),
-                    "sources": doc.get("sources", []),
-                    "use_count": doc.get("use_count", 0)
-                }
-                export_data.append(cleaned_doc)
-            
-            # 生成JSON文件
-            json_content = json.dumps(export_data, ensure_ascii=False, indent=2)
-            
-            # 创建文件
-            from io import BytesIO
-            filename = f"knowledge_export_{game_type}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-            file_bytes = BytesIO(json_content.encode('utf-8'))
-            file = discord.File(fp=file_bytes, filename=filename)
-            
-            await ctx.send(
-                f"✅ 导出成功！共 **{len(results)}** 条知识",
-                file=file
+
+        success = await self.candidate_service.reject(candidate_id, ctx.author.id, reason)
+        if success:
+            await ctx.send(f"已拒绝候选 `{candidate_id}`")
+        else:
+            await ctx.send(f"候选 `{candidate_id}` 不存在或已经审核过")
+
+    # ===== Stats and maintenance =====
+
+    @commands.command(name="kb_stats")
+    async def knowledge_stats(self, ctx: commands.Context) -> None:
+        """Show Knowledge v2 statistics."""
+        guild_id = self._guild_id(ctx)
+        stats = await self.knowledge_service.stats(guild_id)
+        candidate_counts = await self.candidate_repo.count_by_status(guild_id)
+        source_counts = await self.entry_repo.count_by_source_type(guild_id)
+
+        domain_lines = "\n".join(
+            f"{domain}: {count}" for domain, count in stats["by_domain"].items()
+        )
+        candidate_lines = "\n".join(
+            f"{status}: {count}" for status, count in candidate_counts.items()
+        )
+        auto_approved = source_counts.get("auto_approved", 0)
+
+        embed = discord.Embed(title="Knowledge v2 统计", color=discord.Color.blue())
+        embed.add_field(name="已批准知识", value=domain_lines or "0", inline=False)
+        embed.add_field(name="候选状态", value=candidate_lines or "0", inline=False)
+        embed.add_field(
+            name="自动学习",
+            value=(
+                f"auto-approved: {auto_approved}\n"
+                f"pending: {candidate_counts.get(CandidateStatus.PENDING.value, 0)}"
+            ),
+            inline=False,
+        )
+        if stats["game_categories"]:
+            games = "\n".join(
+                f"{name}: {count}" for name, count in sorted(stats["game_categories"].items())
             )
-            
-        except Exception as e:
-            logger.error(f"Error exporting game knowledge: {e}")
-            await ctx.send(f"❌ 导出失败: {e}")
-    
+            embed.add_field(name="游戏分类", value=games, inline=False)
+        embed.set_footer(text="旧 game_knowledge/internet_slang 集合未计入")
+        await ctx.send(embed=embed)
+
+    @commands.command(name="kb_list_games")
+    async def list_game_types(self, ctx: commands.Context) -> None:
+        """List game categories in approved v2 knowledge."""
+        categories = await self.knowledge_service.list_game_categories(self._guild_id(ctx))
+        if not categories:
+            await ctx.send("Knowledge v2 里还没有游戏分类")
+            return
+        await ctx.send("游戏分类：\n" + "\n".join(f"- {category}" for category in categories))
+
+    @commands.command(name="kb_export_game")
+    async def export_game_knowledge(self, ctx: commands.Context, *, game_type: str) -> None:
+        """Export approved v2 game knowledge for a category."""
+        if not await self._require_server_admin(ctx):
+            return
+
+        entries = [
+            entry
+            for entry in await self.entry_repo.visible_entries(self._guild_id(ctx))
+            if entry.domain == KnowledgeDomain.GAME.value
+            and entry.category.lower() == game_type.lower()
+        ]
+        if not entries:
+            await ctx.send(f"没有找到 `{game_type}` 的 v2 游戏知识")
+            return
+
+        export_data = [
+            {
+                "entry_id": entry.entry_id,
+                "keyword": entry.keyword,
+                "aliases": entry.aliases,
+                "category": entry.category,
+                "content": entry.content,
+                "sources": entry.sources,
+                "source_type": entry.source_type,
+            }
+            for entry in entries
+        ]
+        content = json.dumps(export_data, ensure_ascii=False, indent=2)
+        filename = f"knowledge_v2_{game_type}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+        await ctx.send(
+            f"导出成功，共 {len(entries)} 条",
+            file=discord.File(BytesIO(content.encode("utf-8")), filename=filename),
+        )
+
     @commands.command(name="kb_clear_game")
     async def clear_game_knowledge(
         self,
         ctx: commands.Context,
         game_type: str,
-        confirm: str
-    ):
-        """清空指定渨戏的所有知识（危险操作）
-        
-        用法: !kb_clear_game <game_type> <confirm>
-        权限: Supreme管理员 (所有服务器) 或 服务器管理员 (仅本服务器)
-        """
-        # 权限检查
-        if not self._check_server_admin(ctx):
-            await ctx.send("❌ 权限不足：只有Supreme管理员或服务器管理员可以使用此命令")
+        confirm: str,
+    ) -> None:
+        """Clear approved v2 game knowledge for a category in this guild."""
+        if not await self._require_server_admin(ctx):
             return
-        
-        if not self.mongo.enabled:
-            await ctx.send("❌ MongoDB未启用，无法使用此功能")
-            return
-        
-        # 确认检查
         if confirm.lower() != game_type.lower():
-            await ctx.send(f"❌ 确认失败！请输入完整的渨戏名称 `{game_type}` 以确认删除")
+            await ctx.send(f"确认失败，请输入 `{game_type}` 作为确认参数")
             return
-        
-        try:
-            guild_id = ctx.guild.id if ctx.guild else None
-            
-            # 统计要删除的条目 (只在当前服务器)
-            count = await self.mongo.db.game_knowledge.count_documents({
-                "game_type": game_type.lower(),
-                "guild_id": str(guild_id) if guild_id else None
-            })
-            
-            if count == 0:
-                await ctx.send(f"❌ 没有找到渨戏类型为 '{game_type}' 的知识")
-                return
-            
-            # 执行删除 (只删除当前服务器的)
-            result = await self.mongo.db.game_knowledge.delete_many({
-                "game_type": game_type.lower(),
-                "guild_id": str(guild_id) if guild_id else None
-            })
-            
-            embed = discord.Embed(
-                title="⚠️ 渨戏知识已清空",
-                description=f"渨戏: `{game_type}`\n删除了 **{result.deleted_count}** 条知识",
-                color=discord.Color.orange()
-            )
-            
-            await ctx.send(embed=embed)
-            logger.warning(f"User {ctx.author.id} cleared all knowledge for game: {game_type}")
-            
-        except Exception as e:
-            logger.error(f"Error clearing game knowledge: {e}")
-            await ctx.send(f"❌ 清空失败: {e}")
-    
+
+        guild_id = self._guild_id(ctx)
+        if guild_id is None:
+            await ctx.send("此命令只能在服务器中使用")
+            return
+        deleted = await self.entry_repo.delete_category(
+            guild_id,
+            KnowledgeDomain.GAME.value,
+            game_type,
+        )
+        await ctx.send(f"已删除 `{game_type}` 的 v2 游戏知识 {deleted} 条")
+
     @commands.command(name="kb_clean_null")
-    async def clean_null_game_types(self, ctx: commands.Context):
-        """删除game_type为None的条目
-        
-        用法: !kb_clean_null
-        权限: Supreme管理员 (所有服务器) 或 服务器管理员 (仅本服务器)
-        """
-        # 权限检查
-        if not self._check_server_admin(ctx):
-            await ctx.send("❌ 权限不足：只有Supreme管理员或服务器管理员可以使用此命令")
+    async def clean_null_game_types(self, ctx: commands.Context) -> None:
+        """Compatibility no-op for old schema cleanup."""
+        if not await self._require_server_admin(ctx):
             return
-        
-        if not self.mongo.enabled:
-            await ctx.send("❌ MongoDB未启用，无法使用此功能")
-            return
-        
-        try:
-            guild_id = ctx.guild.id if ctx.guild else None
-            
-            # 删除game_type为None的条目 (只在当前服务器)
-            result = await self.mongo.db.game_knowledge.delete_many({
-                "guild_id": str(guild_id) if guild_id else None,
-                "$or": [
-                    {"game_type": None},
-                    {"game_type": {"$exists": False}}
-                ]
-            })
-            
-            if result.deleted_count > 0:
-                await ctx.send(f"✅ 已删除 **{result.deleted_count}** 条game_type为空的条目")
-                logger.info(f"Cleaned {result.deleted_count} null game_type entries from guild {guild_id}")
-            else:
-                await ctx.send("✅ 没有找到game_type为空的条目")
-        
-        except Exception as e:
-            logger.error(f"Error cleaning null game types: {e}")
-            await ctx.send(f"❌ 清理失败: {e}")
-    
+        await ctx.send("Knowledge v2 不使用旧的 null game_type 清理流程，无需操作")
+
     @commands.command(name="kb_make_global")
     async def make_knowledge_global(
         self,
         ctx: commands.Context,
         knowledge_type: str,
-        keyword: str
-    ):
-        """将知识标记为全局 (跨服务器共享)
-        
-        用法: !kb_make_global <game|slang> <keyword>
-        权限: 仅Supreme管理员
-        """
-        # 权限检查 - 只有supreme管理员可以设置全局知识
+        keyword: str,
+    ) -> None:
+        """Make a guild-scoped v2 entry global."""
         if not self._check_admin(ctx.author.id):
-            await ctx.send("❌ 权限不足：只有Supreme管理员可以设置全局知识")
+            await ctx.send("权限不足：只有 Supreme 管理员可以设置全局知识")
             return
-        
-        if not self.mongo.enabled:
-            await ctx.send("❌ MongoDB未启用，无法使用此功能")
+
+        domain = {
+            "game": KnowledgeDomain.GAME.value,
+            "slang": KnowledgeDomain.SLANG.value,
+            "general": KnowledgeDomain.GENERAL.value,
+        }.get(knowledge_type)
+        if not domain:
+            await ctx.send("知识类型必须是 game、slang 或 general")
             return
-        
-        if knowledge_type not in ["game", "slang"]:
-            await ctx.send("❌ 知识类型必须是 game 或 slang")
-            return
-        
-        try:
-            guild_id = ctx.guild.id if ctx.guild else None
-            collection = self.mongo.db.game_knowledge if knowledge_type == "game" else self.mongo.db.internet_slang
-            
-            # 查找并更新
-            result = await collection.update_one(
-                {
-                    "keyword": keyword.lower(),
-                    "guild_id": str(guild_id) if guild_id else None
-                },
-                {
-                    "$set": {
-                        "is_global": True,
-                        "guild_id": None
-                    }
-                }
-            )
-            
-            if result.modified_count > 0:
-                await ctx.send(f"✅ 知识 `{keyword}` 已标记为全局 (所有服务器可见)")
-                logger.info(f"Made {knowledge_type} knowledge '{keyword}' global")
-            else:
-                await ctx.send(f"❌ 未找到关键词 `{keyword}` 的{knowledge_type}知识")
-        
-        except Exception as e:
-            logger.error(f"Error making knowledge global: {e}")
-            await ctx.send(f"❌ 操作失败: {e}")
-    
+
+        success = await self.entry_repo.make_global(keyword, self._guild_id(ctx), domain)
+        if success:
+            await ctx.send(f"`{keyword}` 已设为全局 v2 知识")
+        else:
+            await ctx.send(f"没有找到本服务器的 `{keyword}` v2 知识")
+
     @commands.command(name="kb_clear_server")
-    async def clear_server_knowledge(
-        self,
-        ctx: commands.Context,
-        confirm: str
-    ):
-        """清空本服务器的所有知识库数据（危险操作）
-        
-        用法: !kb_clear_server CONFIRM
-        权限: Supreme管理员 (所有服务器) 或 服务器管理员 (仅本服务器)
-        
-        这将删除：
-        - 所有游戏知识
-        - 所有网络黑话
-        - 所有用户记忆
-        
-        需要输入 CONFIRM 来确认删除
-        """
-        # 权限检查
-        if not self._check_server_admin(ctx):
-            await ctx.send("❌ 权限不足：只有Supreme管理员或服务器管理员可以使用此命令")
+    async def clear_server_knowledge(self, ctx: commands.Context, confirm: str) -> None:
+        """Clear this guild's v2 entries and candidates only."""
+        if not await self._require_server_admin(ctx):
             return
-        
-        if not self.mongo.enabled:
-            await ctx.send("❌ MongoDB未启用，无法使用此功能")
+
+        guild_id = self._guild_id(ctx)
+        if guild_id is None or not ctx.guild:
+            await ctx.send("此命令只能在服务器中使用")
             return
-        
-        guild_id = ctx.guild.id if ctx.guild else None
-        
-        if not guild_id:
-            await ctx.send("❌ 此命令只能在服务器中使用")
-            return
-        
-        # 确认检查 - 需要输入服务器名称的一部分或"CONFIRM"
-        server_name = ctx.guild.name if ctx.guild else "Unknown"
-        
-        # Accept either "CONFIRM" or the server name (case insensitive)
+
+        server_name = ctx.guild.name
         if confirm.upper() != "CONFIRM" and confirm.lower() not in server_name.lower():
             await ctx.send(
-                f"⚠️ **危险操作警告**\n\n"
-                f"此命令将删除 **{server_name}** 的**所有知识库数据**，包括：\n"
-                f"• 游戏知识\n"
-                f"• 网络黑话\n"
-                f"• 用户记忆\n\n"
-                f"⚠️ **此操作不可恢复！**\n\n"
-                f"如果确认删除，请输入以下命令：\n"
-                f"`!kb_clear_server CONFIRM`"
+                f"此命令只会删除 **{server_name}** 的 Knowledge v2 条目和候选，"
+                f"不会删除用户记忆或旧集合。\n确认请使用 `!kb_clear_server CONFIRM`"
             )
             return
-        
-        try:
-            # 统计要删除的数据
-            guild_filter = {"guild_id": str(guild_id)}
-            
-            game_count = await self.mongo.db.game_knowledge.count_documents(guild_filter)
-            slang_count = await self.mongo.db.internet_slang.count_documents(guild_filter)
-            memory_count = await self.mongo.db.user_memories.count_documents(guild_filter)
-            
-            total_count = game_count + slang_count + memory_count
-            
-            if total_count == 0:
-                await ctx.send("✅ 本服务器没有任何知识库数据")
-                return
-            
-            # 执行删除
-            game_result = await self.mongo.db.game_knowledge.delete_many(guild_filter)
-            slang_result = await self.mongo.db.internet_slang.delete_many(guild_filter)
-            memory_result = await self.mongo.db.user_memories.delete_many(guild_filter)
-            
-            embed = discord.Embed(
-                title="🗑️ 服务器知识库已清空",
-                description=f"服务器ID: `{guild_id}`",
-                color=discord.Color.red()
-            )
-            
-            embed.add_field(
-                name="删除统计",
-                value=(
-                    f"🎮 游戏知识: **{game_result.deleted_count}** 条\n"
-                    f"💬 网络黑话: **{slang_result.deleted_count}** 条\n"
-                    f"🧠 用户记忆: **{memory_result.deleted_count}** 条\n"
-                    f"━━━━━━━━━━━━\n"
-                    f"📊 总计: **{game_result.deleted_count + slang_result.deleted_count + memory_result.deleted_count}** 条"
-                ),
-                inline=False
-            )
-            
-            embed.set_footer(text=f"操作者: {ctx.author.display_name} ({ctx.author.id})")
-            
-            await ctx.send(embed=embed)
-            logger.warning(
-                f"User {ctx.author.id} cleared all knowledge for server {guild_id}: "
-                f"{game_result.deleted_count} game, {slang_result.deleted_count} slang, "
-                f"{memory_result.deleted_count} memory"
-            )
-            
-        except Exception as e:
-            logger.error(f"Error clearing server knowledge: {e}")
-            await ctx.send(f"❌ 清空失败: {e}")
-    
+
+        entry_deleted = await self.entry_repo.delete_guild(guild_id)
+        candidate_deleted = await self.candidate_repo.delete_guild(guild_id)
+        await ctx.send(
+            f"Knowledge v2 已清空：批准知识 {entry_deleted} 条，候选 {candidate_deleted} 条。"
+        )
+        logger.warning(
+            "User %s cleared Knowledge v2 for guild %s: %s entries, %s candidates",
+            ctx.author.id,
+            guild_id,
+            entry_deleted,
+            candidate_deleted,
+        )
+
     @commands.command(name="kb_server_info")
-    async def server_info(self, ctx: commands.Context):
-        """显示当前服务器信息和知识库统计
-        
-        用法: !kb_server_info
-        """
+    async def server_info(self, ctx: commands.Context) -> None:
+        """Show current server and Knowledge v2 stats."""
         if not ctx.guild:
-            await ctx.send("❌ 此命令只能在服务器中使用")
+            await ctx.send("此命令只能在服务器中使用")
             return
-        
-        guild = ctx.guild
-        guild_id = str(guild.id)
-        
+
+        stats = await self.knowledge_service.stats(ctx.guild.id)
+        candidate_counts = await self.candidate_repo.count_by_status(ctx.guild.id)
         embed = discord.Embed(
-            title=f"📊 服务器信息",
-            description=f"**服务器名称:** {guild.name}",
-            color=discord.Color.blue()
+            title="服务器信息",
+            description=f"服务器名称：{ctx.guild.name}",
+            color=discord.Color.blue(),
         )
-        
+        embed.add_field(name="服务器ID", value=str(ctx.guild.id), inline=False)
+        embed.add_field(name="Knowledge v2 条目", value=str(stats["total"]), inline=True)
         embed.add_field(
-            name="🎮 服务器ID",
-            value=f"`{guild_id}`",
-            inline=False
+            name="待审核候选",
+            value=str(candidate_counts.get(CandidateStatus.PENDING.value, 0)),
+            inline=True,
         )
-        
-        # 如果MongoDB启用，显示知识库统计
-        if self.mongo.enabled:
-            try:
-                guild_filter = {"guild_id": guild_id}
-                
-                game_count = await self.mongo.db.game_knowledge.count_documents(guild_filter)
-                slang_count = await self.mongo.db.internet_slang.count_documents(guild_filter)
-                memory_count = await self.mongo.db.user_memories.count_documents(guild_filter)
-                
-                embed.add_field(
-                    name="📚 知识库统计",
-                    value=(
-                        f"🎮 游戏知识: **{game_count}** 条\n"
-                        f"💬 网络黑话: **{slang_count}** 条\n"
-                        f"🧠 用户记忆: **{memory_count}** 条"
-                    ),
-                    inline=False
-                )
-            except Exception as e:
-                logger.error(f"Error getting server stats: {e}")
-                embed.add_field(
-                    name="📚 知识库统计",
-                    value="无法获取统计数据",
-                    inline=False
-                )
-        
-        embed.add_field(
-            name="👥 成员信息",
-            value=f"总成员数: **{guild.member_count}**",
-            inline=False
-        )
-        
-        embed.set_thumbnail(url=guild.icon.url if guild.icon else None)
-        embed.set_footer(text="使用 !kb_help 查看所有命令")
-        
+        embed.set_footer(text="用户记忆和旧知识集合不属于 Knowledge v2 统计")
         await ctx.send(embed=embed)
-    
+
     @commands.command(name="kb_help")
-    async def knowledge_help(self, ctx: commands.Context):
-        """显示知识库命令帮助
-        
-        用法: !kb_help
-        """
-        # 检查用户权限等级
-        is_supreme = self._check_admin(ctx.author.id)
-        is_server_admin = self._check_server_admin(ctx)
-        
+    async def knowledge_help(self, ctx: commands.Context) -> None:
+        """Show Knowledge v2 command help."""
+        is_admin = self._check_server_admin(ctx)
         embed = discord.Embed(
-            title="📚 知识库命令帮助",
-            description="mushBot知识库管理系统",
-            color=discord.Color.blue()
-        )
-        
-        # 权限说明
-        permission_text = "**你的权限等级:**\n"
-        if is_supreme:
-            permission_text += "🔱 **Supreme管理员** - 可管理所有服务器的知识库\n"
-        elif is_server_admin:
-            permission_text += "🛡️ **服务器管理员** - 可管理本服务器的知识库\n"
-        else:
-            permission_text += "👤 **普通用户** - 可查询知识库\n"
-        
-        embed.add_field(
-            name="👤 权限系统",
-            value=permission_text,
-            inline=False
-        )
-        
-        # 游戏知识库命令
-        game_commands = (
-            "**查询命令 (所有用户):**\n"
-            "`!kb_search_game <query> [game_type]` - 搜索游戏知识\n"
-            "`!kb_list_games` - 列出所有游戏类型\n"
-            "\n"
-        )
-        
-        if is_server_admin:
-            game_commands += (
-                "管理命令 (管理员):**\n"
-                "`!kb_add_game <keyword> <topic> <knowledge> <game_type>` - 添加游戏知识\n"
-                "`!kb_delete_game <keyword>` - 删除游戏知识 (仅本服务器)\n"
-                "`!kb_export_game <game_type>` - 导出游戏知识为JSON\n"
-                "`!kb_clear_game <game_type> <confirm>` - 清空指定游戏知识\n"
-                "`!kb_clean_null` - 清理无效条目\n"
-            )
-        
-        embed.add_field(
-            name="🎮 游戏知识库",
-            value=game_commands,
-            inline=False
-        )
-        
-        # 网络黑话命令
-        slang_commands = (
-            "**查询命令 (所有用户):**\n"
-            "`!kb_search_slang <query>` - 搜索网络黑话\n"
-            "\n"
-        )
-        
-        if is_server_admin:
-            slang_commands += (
-                "**管理命令 (管理员):**\n"
-                "`!kb_add_slang <keyword> <meaning>` - 添加网络黑话\n"
-                "`!kb_delete_slang <keyword>` - 删除网络黑话 (仅本服务器)\n"
-            )
-        
-        embed.add_field(
-            name="💬 网络黑话库",
-            value=slang_commands,
-            inline=False
-        )
-        
-        # 统计命令
-        stats_commands = (
-            "`!kb_stats` - 查看知识库统计\n"
-            "`!kb_server_info` - 查看当前服务器信息和知识库统计"
+            title="Knowledge v2 命令",
+            description="旧命令名保留，但底层使用新的 v2 知识系统",
+            color=discord.Color.blue(),
         )
         embed.add_field(
-            name="📊 统计命令",
-            value=stats_commands,
-            inline=False
+            name="查询",
+            value=(
+                "`!knowledge <keyword>`\n"
+                "`!kb_search_game <query> [game_type]`\n"
+                "`!kb_search_slang <query>`\n"
+                "`!kb_list_games`\n"
+                "`!kb_stats`"
+            ),
+            inline=False,
         )
-        
-        # 危险命令
-        if is_server_admin:
-            dangerous_commands = (
-                "`!kb_clear_server CONFIRM` - 🗑️ 清空本服务器所有知识库数据 (极度危险)\n"
-                "\n"
-                "**警告:** 此命令将删除所有游戏知识、黑话、用户记忆，不可恢复！"
-            )
+        embed.add_field(
+            name="候选",
+            value=(
+                "`!learn <topic>` - 创建候选\n"
+                "`!kb_candidates [pending|all] [limit]`\n"
+                "`!kb_candidate <candidate_id>`"
+            ),
+            inline=False,
+        )
+        if is_admin:
             embed.add_field(
-                name="⚠️ 危险操作",
-                value=dangerous_commands,
-                inline=False
-            )
-        
-        # Supreme管理员专属命令
-        if is_supreme:
-            supreme_commands = (
-                "`!kb_make_global <game|slang> <keyword>` - 将知识设为全局共享\n"
-                "\n"
-                "**注意:** 作为Supreme管理员，你可以删除任何服务器的数据"
-            )
-            embed.add_field(
-                name="🔱 Supreme管理员专属",
-                value=supreme_commands,
-                inline=False
-            )
-        
-        # 权限约束说明
-        if is_server_admin and not is_supreme:
-            embed.add_field(
-                name="⚠️ 权限约束",
+                name="管理",
                 value=(
-                    "• 服务器管理员只能删除本服务器的知识条目\n"
-                    "• 无法删除全局共享的知识条目\n"
-                    "• 无法设置知识为全局共享\n"
-                    "• Supreme管理员拥有所有权限"
+                    "`!kb_add_game <keyword> <topic> <knowledge> <game_type>`\n"
+                    "`!kb_add_slang <keyword> <meaning>`\n"
+                    "`!kb_approve <candidate_id>`\n"
+                    "`!kb_reject <candidate_id> <reason>`\n"
+                    "`!kb_delete_game <keyword>`\n"
+                    "`!kb_delete_slang <keyword>`\n"
+                    "`!kb_clear_server CONFIRM`"
                 ),
-                inline=False
+                inline=False,
             )
-        
-        embed.set_footer(text="详细文档请查看: KNOWLEDGE_COMMANDS.md")
-        
+        embed.set_footer(text="旧集合未迁移、未读取、未删除")
         await ctx.send(embed=embed)
+
+    async def _send_entries(
+        self,
+        ctx: commands.Context,
+        entries: list[KnowledgeEntry],
+        title: str,
+    ) -> None:
+        if not entries:
+            await ctx.send("没有找到相关 v2 知识")
+            return
+
+        embed = discord.Embed(title=title, color=discord.Color.green())
+        for entry in entries[:10]:
+            embed.add_field(
+                name=f"{entry.keyword} · {entry.domain}/{entry.category}",
+                value=entry.content[:300] + ("..." if len(entry.content) > 300 else ""),
+                inline=False,
+            )
+        await ctx.send(embed=embed)
+
+    @staticmethod
+    def _entry_embed(title: str, entry: KnowledgeEntry) -> discord.Embed:
+        embed = discord.Embed(title=title, color=discord.Color.green())
+        embed.add_field(name="ID", value=entry.entry_id, inline=False)
+        embed.add_field(name="关键词", value=entry.keyword, inline=True)
+        embed.add_field(name="分类", value=f"{entry.domain}/{entry.category}", inline=True)
+        embed.add_field(name="范围", value=entry.scope, inline=True)
+        if entry.aliases:
+            embed.add_field(name="别名", value=", ".join(entry.aliases), inline=False)
+        embed.add_field(name="内容", value=entry.content[:500], inline=False)
+        return embed
+
+    @staticmethod
+    def _candidate_embed(candidate) -> discord.Embed:
+        color = discord.Color.gold()
+        if candidate.status == CandidateStatus.APPROVED.value:
+            color = discord.Color.green()
+        elif candidate.status == CandidateStatus.REJECTED.value:
+            color = discord.Color.red()
+
+        embed = discord.Embed(
+            title=f"候选 {candidate.candidate_id}",
+            color=color,
+        )
+        embed.add_field(name="状态", value=candidate.status, inline=True)
+        embed.add_field(name="风险", value=candidate.risk_level, inline=True)
+        embed.add_field(name="自动动作", value=candidate.auto_action, inline=True)
+        embed.add_field(name="置信度", value=f"{candidate.confidence:.2f}", inline=True)
+        embed.add_field(name="关键词", value=candidate.keyword, inline=True)
+        embed.add_field(
+            name="分类",
+            value=f"{candidate.proposed_domain}/{candidate.proposed_category}",
+            inline=True,
+        )
+        embed.add_field(name="摘要", value=candidate.summary[:800], inline=False)
+        if candidate.risk_reasons:
+            embed.add_field(
+                name="风险原因",
+                value=", ".join(candidate.risk_reasons[:8]),
+                inline=False,
+            )
+        if candidate.trusted_sources:
+            embed.add_field(
+                name="可信来源命中",
+                value="\n".join(candidate.trusted_sources[:5]),
+                inline=False,
+            )
+        if candidate.privacy_flags:
+            embed.add_field(
+                name="隐私标记",
+                value=", ".join(candidate.privacy_flags[:8]),
+                inline=False,
+            )
+        if candidate.assessed_at:
+            embed.add_field(name="评估时间", value=str(candidate.assessed_at), inline=False)
+        if candidate.sources:
+            embed.add_field(name="来源", value="\n".join(candidate.sources[:5]), inline=False)
+        if candidate.rejection_reason:
+            embed.add_field(name="拒绝原因", value=candidate.rejection_reason, inline=False)
+        return embed
 
 
 async def setup(bot: commands.Bot, cfg: Config) -> None:
-    """设置函数。"""
     cog = KnowledgeAdminCog(bot, cfg)
     await bot.add_cog(cog)

@@ -26,7 +26,14 @@ context_spec = importlib.util.spec_from_file_location(
 )
 context_module = importlib.util.module_from_spec(context_spec)
 # Mock discord module before loading
-sys.modules['discord'] = type('MockDiscord', (), {})()
+sys.modules['discord'] = type(
+    'MockDiscord',
+    (),
+    {
+        'Message': type('Message', (), {}),
+        'User': type('User', (), {}),
+    },
+)()
 sys.modules['context_builder_test'] = context_module
 context_spec.loader.exec_module(context_module)
 

@@ -22,8 +22,12 @@ class YouTubeClient:
         }
 
     async def resolve(self, query: str) -> Optional[Track]:
-        """Resolve a query or URL to a Track with a direct audio stream URL."""
+        """Resolve a query or URL to a Track with metadata (no stream URL yet)."""
         return await asyncio.to_thread(self._extract, query)
+    
+    async def get_stream_url(self, webpage_url: str) -> Optional[str]:
+        """Get a fresh stream URL for a video (call right before playback)."""
+        return await asyncio.to_thread(self._get_stream_url, webpage_url)
     
     async def resolve_playlist(self, url: str) -> list[Track]:
         """Resolve a playlist URL to a list of Tracks."""
@@ -36,13 +40,21 @@ class YouTubeClient:
             return None
         if "entries" in info and info["entries"]:
             info = info["entries"][0]
-        stream_url = info.get("url")
         title = info.get("title") or "Unknown title"
         webpage_url = info.get("webpage_url") or info.get("original_url")
         duration = info.get("duration")
-        if not stream_url:
+        if not webpage_url:
             return None
-        return Track(title=title, stream_url=stream_url, webpage_url=webpage_url, duration=duration)
+        # Store empty string for stream_url - will be fetched fresh before playback
+        return Track(title=title, stream_url="", webpage_url=webpage_url, duration=duration)
+    
+    def _get_stream_url(self, webpage_url: str) -> Optional[str]:
+        """Extract just the stream URL from a webpage URL."""
+        with yt_dlp.YoutubeDL(self.ydl_opts) as ydl:
+            info = ydl.extract_info(webpage_url, download=False)
+        if not info:
+            return None
+        return info.get("url")
     
     def _extract_playlist(self, url: str) -> list[Track]:
         """Extract all tracks from a playlist."""
@@ -72,15 +84,15 @@ class YouTubeClient:
                     video_info = ydl_single.extract_info(video_url, download=False)
                 
                 if video_info:
-                    stream_url = video_info.get("url")
                     title = video_info.get("title") or "Unknown title"
                     webpage_url = video_info.get("webpage_url") or video_url
                     duration = video_info.get("duration")
                     
-                    if stream_url:
+                    if webpage_url:
+                        # Store empty string for stream_url - will be fetched fresh before playback
                         tracks.append(Track(
                             title=title,
-                            stream_url=stream_url,
+                            stream_url="",
                             webpage_url=webpage_url,
                             duration=duration
                         ))

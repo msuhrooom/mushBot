@@ -4,12 +4,11 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
 import logging
-import httpx
-import os
 import json
 
 from chat.context.context_builder import ConversationContext
 from chat.prompts.builder import PromptBuilder
+from services.llm_client import LLMClient
 
 logger = logging.getLogger("brain_planner")
 
@@ -47,7 +46,12 @@ class BrainPlanner:
     - Message content and context
     """
     
-    def __init__(self, model: str = "deepseek-chat", bot_name: str = "菇菇"):
+    def __init__(
+        self,
+        model: str = "deepseek-chat",
+        bot_name: str = "菇菇",
+        llm_client: LLMClient | None = None,
+    ):
         """Initialize the brain planner.
         
         Args:
@@ -56,8 +60,9 @@ class BrainPlanner:
         """
         self.model = model
         self.bot_name = bot_name
-        self.api_key = os.getenv("DEEPSEEK_API_KEY")
-        self.base_url = "https://api.deepseek.com/v1/chat/completions"
+        self.llm_client = llm_client or LLMClient()
+        self.api_key = self.llm_client.api_key
+        self.base_url = self.llm_client.base_url
         
         if not self.api_key:
             logger.warning("DEEPSEEK_API_KEY not set, Brain Planner will use fallback logic")
@@ -147,25 +152,13 @@ class BrainPlanner:
         ]
         
         try:
-            headers = {
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json"
-            }
-            
-            data = {
-                "model": self.model,
-                "messages": messages,
-                "max_tokens": 150,
-                "temperature": 0.3  # Lower temperature for consistent decisions
-            }
-            
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                response = await client.post(self.base_url, headers=headers, json=data)
-                response.raise_for_status()
-                result = response.json()
-            
-            # Parse LLM response
-            content = result["choices"][0]["message"]["content"]
+            content = await self.llm_client.chat(
+                messages,
+                model=self.model,
+                max_tokens=150,
+                temperature=0.3,
+                timeout=15.0,
+            )
             
             # Extract JSON from response
             try:
@@ -268,6 +261,14 @@ class BrainPlanner:
                 action=ActionType.REPLY,
                 reasoning=f"检测到触发关键词",
                 confidence=0.7
+            )
+
+        # Priority 3.5: Reply to clear question-like messages.
+        if content_length >= 5 and ('?' in last_message.content or '？' in last_message.content):
+            return PlannerDecision(
+                action=ActionType.REPLY,
+                reasoning="最新消息是在提问",
+                confidence=0.6
             )
         
         # Priority 4: Check if it's a reply to bot
