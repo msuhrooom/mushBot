@@ -1,14 +1,19 @@
 """Unit tests for Knowledge v2 services."""
 
 import asyncio
+import importlib.util
 import os
 import sys
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src"))
 
 from chat.knowledge.knowledge_searcher import Knowledge
+from config import Config
+from services.app_services import build_app_services
 from services.knowledge_v2 import (
     CandidateStatus,
+    KnowledgeCandidate,
     KnowledgeAutoAction,
     KnowledgeCandidateService,
     KnowledgeDomain,
@@ -21,6 +26,22 @@ from services.knowledge_v2 import (
     KnowledgeCandidateRepository,
 )
 from services.llm_client import LLMClient
+from services.mongodb_manager import MongoDBManager
+
+knowledge_admin_path = os.path.join(
+    os.path.dirname(__file__),
+    "src",
+    "cogs",
+    "knowledge_admin.py",
+)
+knowledge_admin_spec = importlib.util.spec_from_file_location(
+    "knowledge_admin_test_module",
+    knowledge_admin_path,
+)
+knowledge_admin_module = importlib.util.module_from_spec(knowledge_admin_spec)
+assert knowledge_admin_spec and knowledge_admin_spec.loader
+knowledge_admin_spec.loader.exec_module(knowledge_admin_module)
+KnowledgeAdminCog = knowledge_admin_module.KnowledgeAdminCog
 
 
 class FakeSearcher:
@@ -37,6 +58,37 @@ class FakeSearcher:
             sources=self.sources if self.sources is not None else ["https://example.test/source"],
             raw_results=[],
         )
+
+
+class FakeContext:
+    def __init__(self, *, admin: bool = True, guild_id: int = 10):
+        self.guild = SimpleNamespace(id=guild_id, name="Test Guild")
+        self.author = SimpleNamespace(
+            id=99 if admin else 123,
+            guild_permissions=SimpleNamespace(administrator=admin),
+        )
+        self.sent = []
+
+    async def send(self, content=None, *, embed=None, file=None):
+        self.sent.append({"content": content, "embed": embed, "file": file})
+
+
+def build_test_cog():
+    cfg = Config(token="test", prefix="!", default_lang="en")
+    cog = KnowledgeAdminCog(bot=None, cfg=cfg)
+    entry_repo = KnowledgeEntryRepository()
+    candidate_repo = KnowledgeCandidateRepository()
+    service = KnowledgeService(entry_repo)
+    candidate_service = KnowledgeCandidateService(
+        candidate_repo,
+        service,
+        searcher_factory=lambda guild_id: FakeSearcher(),
+    )
+    cog.entry_repo = entry_repo
+    cog.candidate_repo = candidate_repo
+    cog.knowledge_service = service
+    cog.candidate_service = candidate_service
+    return cog, entry_repo, candidate_repo, service, candidate_service
 
 
 async def test_retrieval_scope_and_ranking():
@@ -247,6 +299,111 @@ async def test_auto_learning_risk_actions():
     assert await private_repo.list_by_status(10, None) == []
 
 
+async def test_low_risk_can_be_forced_to_pending():
+    entry_repo = KnowledgeEntryRepository()
+    candidate_repo = KnowledgeCandidateRepository()
+    service = KnowledgeService(entry_repo)
+    candidate_service = KnowledgeCandidateService(
+        candidate_repo,
+        service,
+        searcher_factory=lambda guild_id: FakeSearcher(
+            summary="Arcaea 是一款移动端音乐游戏，核心玩法包含立体音符轨道、曲包解锁和高难度谱面挑战。",
+            sources=["https://wikipedia.org/wiki/Arcaea"],
+        ),
+        risk_assessor=KnowledgeRiskAssessor(auto_approve_low_risk=False),
+    )
+
+    candidate = await candidate_service.create_from_message("Arcaea mobile rhythm game", 10, 20)
+    assert candidate is not None
+    assert candidate.status == CandidateStatus.PENDING.value
+    assert candidate.risk_level == KnowledgeRiskLevel.LOW.value
+    assert candidate.auto_action == KnowledgeAutoAction.PENDING.value
+    assert await service.retrieve("Arcaea", 10) == []
+
+
+async def test_admin_candidate_visibility_and_permissions():
+    cog, entry_repo, candidate_repo, service, _ = build_test_cog()
+    await candidate_repo.insert(
+        KnowledgeCandidate(
+            candidate_id="pending1",
+            keyword="Lanota",
+            summary="Lanota 是一款移动端音乐游戏。",
+            guild_id=10,
+            requested_by=20,
+            sources=["https://example.test/lanota"],
+            risk_level=KnowledgeRiskLevel.MEDIUM.value,
+            risk_reasons=["needs_review"],
+            auto_action=KnowledgeAutoAction.PENDING.value,
+        )
+    )
+    await candidate_repo.insert(
+        KnowledgeCandidate(
+            candidate_id="approved1",
+            keyword="Arcaea",
+            summary="Arcaea 是一款移动端音乐游戏。",
+            guild_id=10,
+            requested_by=20,
+            sources=["https://wikipedia.org/wiki/Arcaea"],
+            status=CandidateStatus.APPROVED.value,
+            risk_level=KnowledgeRiskLevel.LOW.value,
+            risk_reasons=["trusted_source"],
+            trusted_sources=["https://wikipedia.org/wiki/Arcaea"],
+            auto_action=KnowledgeAutoAction.APPROVE.value,
+        )
+    )
+
+    pending_ctx = FakeContext(admin=True)
+    await KnowledgeAdminCog.list_candidates.callback(cog, pending_ctx)
+    pending_embed = pending_ctx.sent[-1]["embed"]
+    assert len(pending_embed.fields) == 1
+    assert "pending1" in pending_embed.fields[0].name
+
+    all_ctx = FakeContext(admin=True)
+    await KnowledgeAdminCog.list_candidates.callback(cog, all_ctx, "all")
+    all_names = "\n".join(field.name for field in all_ctx.sent[-1]["embed"].fields)
+    assert "pending1" in all_names and "approved1" in all_names
+    assert "risk=" in all_ctx.sent[-1]["embed"].fields[0].value
+
+    detail_ctx = FakeContext(admin=True)
+    await KnowledgeAdminCog.show_candidate.callback(cog, detail_ctx, "approved1")
+    detail_fields = {field.name: field.value for field in detail_ctx.sent[-1]["embed"].fields}
+    assert "风险评估" in detail_fields
+    assert "风险原因" in detail_fields
+    assert "可信来源命中" in detail_fields
+
+    denied_ctx = FakeContext(admin=False)
+    await KnowledgeAdminCog.approve_candidate.callback(cog, denied_ctx, "pending1")
+    assert "权限不足" in denied_ctx.sent[-1]["content"]
+    assert await service.retrieve("Lanota", 10) == []
+
+    admin_ctx = FakeContext(admin=True)
+    await KnowledgeAdminCog.approve_candidate.callback(cog, admin_ctx, "pending1")
+    assert admin_ctx.sent[-1]["embed"].title == "候选已批准"
+    assert await service.retrieve("Lanota", 10)
+
+    await entry_repo.upsert(
+        KnowledgeEntry(
+            keyword="auto",
+            content="auto approved content",
+            guild_id=10,
+            source_type="auto_approved",
+        )
+    )
+    stats_ctx = FakeContext(admin=True)
+    await KnowledgeAdminCog.knowledge_stats.callback(cog, stats_ctx)
+    stats_fields = {field.name: field.value for field in stats_ctx.sent[-1]["embed"].fields}
+    assert "健康指标" in stats_fields
+    assert "auto-approved entries: 1" in stats_fields["健康指标"]
+
+
+def test_app_services_bootstrap():
+    cfg = Config(token="test", prefix="!", default_lang="en")
+    services = build_app_services(cfg, MongoDBManager(uri=""))
+    assert services.knowledge_service is not None
+    assert services.knowledge_candidate_service is not None
+    assert services.auto_candidate_learning_enabled is False
+
+
 def test_llm_json_extraction():
     parsed = LLMClient.extract_json('```json\n{"ok": true, "value": 1}\n```')
     assert parsed == {"ok": True, "value": 1}
@@ -264,6 +421,9 @@ def main():
     asyncio.run(test_candidate_approval_and_rejection())
     test_risk_assessor_actions()
     asyncio.run(test_auto_learning_risk_actions())
+    asyncio.run(test_low_risk_can_be_forced_to_pending())
+    asyncio.run(test_admin_candidate_visibility_and_permissions())
+    test_app_services_bootstrap()
     test_llm_json_extraction()
     print("Knowledge v2 tests passed")
 
