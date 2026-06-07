@@ -50,6 +50,7 @@ class AIChatCog(commands.Cog):
         self.brain_planner = services.brain_planner if services else BrainPlanner()
         self.reaction_selector = ReactionSelector()
         self.reply_generator = ReplyGenerator(bot_name="菇菇")
+        self.image_describer = services.image_describer if services else None
         
         # 最近消息追踪 ((guild_id, channel_id) -> list of (timestamp, user_id, content, has_image, has_link, message))
         self.recent_messages: dict[tuple[int, int], list] = {}
@@ -455,6 +456,8 @@ class AIChatCog(commands.Cog):
             has_image=has_image
         )
 
+        prompt = await self._append_image_descriptions(prompt, message)
+
         session = await self.sessions.get_session_async(guild_id)
 
         async with message.channel.typing():
@@ -564,6 +567,8 @@ class AIChatCog(commands.Cog):
 
         prompt = f"有人 @ 你说：{content}\n\n（像普通群友一样直接回应，15字内。不要装高冷或装没看见，要直接回应内容。）"
 
+        prompt = await self._append_image_descriptions(prompt, message)
+
         session = await self.sessions.get_session_async(guild_id)
 
         async with message.channel.typing():
@@ -582,6 +587,20 @@ class AIChatCog(commands.Cog):
         await message.channel.send(reply)
         _log.info("[INTERRUPT] 回复 mention: %s", reply)
     
+    async def _append_image_descriptions(self, prompt: str, message: discord.Message) -> str:
+        """如果消息有图片且 ImageDescriber 可用，把描述追加到 prompt 末尾。"""
+        if not self.image_describer or not self.image_describer.is_available:
+            return prompt
+        descs = []
+        for att in message.attachments:
+            if att.content_type and att.content_type.startswith("image/"):
+                desc = await self.image_describer.describe(att.url)
+                if desc:
+                    descs.append(desc)
+        if descs:
+            prompt += f"\n\n[图片内容：{'；'.join(descs)}]"
+        return prompt
+
     async def _get_relevant_knowledge_for_context(self, message_content: str, guild_id: int) -> List[str]:
         """检索 Knowledge v2 相关知识用于决策和回复 context。
         

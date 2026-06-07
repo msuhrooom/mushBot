@@ -26,6 +26,9 @@ class Config:
     deepseek_model: str = "deepseek-chat"
     search_provider: str = "default"
     admin_user_id: int = 0
+    vision_api_key: str = ""
+    vision_model: str = "gemini-2.0-flash"
+    vision_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 
 
 def load_config() -> Config:
@@ -72,6 +75,12 @@ def load_config() -> Config:
         admin_user_id = int(os.getenv("ADMIN_USER_ID", "0"))
     except ValueError:
         admin_user_id = 0
+    vision_api_key = os.getenv("VISION_API_KEY", "")
+    vision_model = os.getenv("VISION_MODEL", "gemini-2.0-flash")
+    vision_base_url = os.getenv(
+        "VISION_BASE_URL",
+        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    )
 
     return Config(
         token=token,
@@ -86,4 +95,7 @@ def load_config() -> Config:
         deepseek_model=deepseek_model,
         search_provider=search_provider,
         admin_user_id=admin_user_id,
+        vision_api_key=vision_api_key,
+        vision_model=vision_model,
+        vision_base_url=vision_base_url,
     )
