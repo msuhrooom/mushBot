@@ -8,6 +8,7 @@ from typing import Optional
 from config import Config
 from services.ai_engine import AIEngine
 from services.llm_client import LLMClient
+from services.memory_recall import MemoryRecallService
 from services.memory_manager import get_memory_manager, MemoryManager
 from services.mongodb_manager import MongoDBManager
 from services.session_manager import SessionManager
@@ -30,6 +31,7 @@ from services.repositories import (
 from chat.brain.planner import BrainPlanner
 from chat.knowledge.knowledge_searcher import KnowledgeSearcher
 from services.image_describer import ImageDescriber
+from services.search_tool import SearchToolService
 
 
 @dataclass
@@ -42,6 +44,7 @@ class AppServices:
     ai_engine: AIEngine
     session_manager: SessionManager
     memory_manager: MemoryManager
+    memory_recall_service: MemoryRecallService
     user_profiler: UserProfiler
     brain_planner: BrainPlanner
     session_repository: SessionRepository
@@ -56,6 +59,7 @@ class AppServices:
     knowledge_service: KnowledgeService
     knowledge_candidate_service: KnowledgeCandidateService
     image_describer: Optional[ImageDescriber]
+    search_tool_service: SearchToolService
 
     @property
     def auto_candidate_learning_enabled(self) -> bool:
@@ -72,8 +76,12 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
     ai_engine = AIEngine(llm_client=llm_client)
     session_manager = SessionManager(cfg.data_dir)
     memory_manager = get_memory_manager(mongo)
+    memory_recall_service = MemoryRecallService(memory_manager)
     user_profiler = get_user_profiler(mongo)
-    brain_planner = BrainPlanner(llm_client=llm_client)
+    brain_planner = BrainPlanner(
+        llm_client=llm_client,
+        search_enabled=cfg.search_action_enabled and not cfg.search_action_only_mentioned,
+    )
     session_repository = SessionRepository(mongo)
     message_history_repository = MessageHistoryRepository(mongo)
     feedback_repository = FeedbackRepository(mongo)
@@ -103,6 +111,10 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         searcher_factory=searcher_factory,
         risk_assessor=knowledge_risk_assessor,
     )
+    search_tool_service = SearchToolService(
+        searcher_factory,
+        cache_seconds=cfg.search_action_cache_seconds,
+    )
 
     image_describer = (
         ImageDescriber(
@@ -121,6 +133,7 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         ai_engine=ai_engine,
         session_manager=session_manager,
         memory_manager=memory_manager,
+        memory_recall_service=memory_recall_service,
         user_profiler=user_profiler,
         brain_planner=brain_planner,
         session_repository=session_repository,
@@ -135,4 +148,5 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         knowledge_service=knowledge_service,
         knowledge_candidate_service=knowledge_candidate_service,
         image_describer=image_describer,
+        search_tool_service=search_tool_service,
     )

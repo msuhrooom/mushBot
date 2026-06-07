@@ -18,6 +18,7 @@ class ActionType(Enum):
     REPLY = "reply"           # Generate a response
     NO_REPLY = "no_reply"     # Stay silent
     REACT = "react"           # Just add a reaction emoji
+    SEARCH = "search"         # Search the web before replying
 
 
 @dataclass
@@ -26,6 +27,7 @@ class PlannerDecision:
     action: ActionType
     reasoning: str
     confidence: float = 0.0  # 0.0 to 1.0
+    tool_query: str = ""
     
     def should_reply(self) -> bool:
         """Check if the decision is to reply."""
@@ -34,6 +36,10 @@ class PlannerDecision:
     def should_react(self) -> bool:
         """Check if the decision is to react with emoji."""
         return self.action == ActionType.REACT
+
+    def should_search(self) -> bool:
+        """Check if the decision is to search before replying."""
+        return self.action == ActionType.SEARCH
 
 
 class BrainPlanner:
@@ -51,6 +57,7 @@ class BrainPlanner:
         model: str = "deepseek-chat",
         bot_name: str = "菇菇",
         llm_client: LLMClient | None = None,
+        search_enabled: bool = False,
     ):
         """Initialize the brain planner.
         
@@ -61,6 +68,7 @@ class BrainPlanner:
         self.model = model
         self.bot_name = bot_name
         self.llm_client = llm_client or LLMClient()
+        self.search_enabled = search_enabled
         self.api_key = self.llm_client.api_key
         self.base_url = self.llm_client.base_url
         
@@ -86,14 +94,8 @@ class BrainPlanner:
         Returns:
             PlannerDecision with action and reasoning
         """
-        # Quick decision: Always reply if mentioned
-        if is_mentioned:
-            return PlannerDecision(
-                action=ActionType.REPLY,
-                reasoning="被 @ 了，必须回复",
-                confidence=1.0
-            )
-        
+        latest_content = context.recent_messages[-1].content if context.recent_messages else ""
+
         # Quick decision: Don't reply if in cooldown or too focused
         if context.bot_state.cooldown_count > 0:
             return PlannerDecision(
@@ -101,12 +103,29 @@ class BrainPlanner:
                 reasoning=f"冷却中 (还剩 {context.bot_state.cooldown_count} 次)",
                 confidence=1.0
             )
-        
+
         if context.bot_state.bot_focus_count >= 3:
             return PlannerDecision(
                 action=ActionType.NO_REPLY,
                 reasoning="最近讨论我太多了，先沉默",
                 confidence=1.0
+            )
+
+        # Quick decision: Search timely questions if enabled, including mentions.
+        if self.search_enabled and self._should_search(latest_content):
+            return PlannerDecision(
+                action=ActionType.SEARCH,
+                reasoning="最新消息需要查询时效信息",
+                confidence=0.8,
+                tool_query=self._build_search_query(latest_content),
+            )
+
+        # Quick decision: Always reply if mentioned
+        if is_mentioned:
+            return PlannerDecision(
+                action=ActionType.REPLY,
+                reasoning="被 @ 了，必须回复",
+                confidence=1.0,
             )
         
         # Use LLM for nuanced decisions
@@ -173,7 +192,9 @@ class BrainPlanner:
                     reasoning = decision_data.get("reasoning", "LLM 未提供理由")
                     
                     # Map action string to ActionType
-                    if action_str == "reply":
+                    if action_str == "search" and self.search_enabled:
+                        action = ActionType.SEARCH
+                    elif action_str == "reply" or action_str == "search":
                         action = ActionType.REPLY
                     elif action_str == "react":
                         action = ActionType.REACT
@@ -185,7 +206,8 @@ class BrainPlanner:
                     return PlannerDecision(
                         action=action,
                         reasoning=reasoning,
-                        confidence=0.8
+                        confidence=0.8,
+                        tool_query=decision_data.get("tool_query", ""),
                     )
                 else:
                     raise ValueError("No JSON found in response")
@@ -229,6 +251,20 @@ class BrainPlanner:
                 reasoning="没有消息",
                 confidence=1.0
             )
+
+        if context.bot_state.cooldown_count > 0:
+            return PlannerDecision(
+                action=ActionType.NO_REPLY,
+                reasoning=f"冷却中 (还剩 {context.bot_state.cooldown_count} 次)",
+                confidence=1.0,
+            )
+
+        if context.bot_state.bot_focus_count >= 3:
+            return PlannerDecision(
+                action=ActionType.NO_REPLY,
+                reasoning="最近讨论我太多了，先沉默",
+                confidence=1.0,
+            )
         
         last_message = context.recent_messages[-1]
         content_length = len(last_message.content.strip())
@@ -252,6 +288,15 @@ class BrainPlanner:
                 action=ActionType.REACT,
                 reasoning="只有图片/表情包，没有实质内容",
                 confidence=0.7
+            )
+
+        # Priority 2.5: Fresh/time-sensitive questions should search first.
+        if self.search_enabled and self._should_search(last_message.content):
+            return PlannerDecision(
+                action=ActionType.SEARCH,
+                reasoning="最新消息需要查询时效信息",
+                confidence=0.75,
+                tool_query=self._build_search_query(last_message.content),
             )
         
         # Priority 3: Check for trigger keywords (high priority)
@@ -322,7 +367,8 @@ class BrainPlanner:
         action_emoji_map = {
             ActionType.REPLY: "💬",
             ActionType.REACT: "😊",
-            ActionType.NO_REPLY: "🤐"
+            ActionType.NO_REPLY: "🤐",
+            ActionType.SEARCH: "🔎",
         }
         action_emoji = action_emoji_map.get(decision.action, "❓")
         confidence_bar = "▓" * int(decision.confidence * 10) + "░" * (10 - int(decision.confidence * 10))
@@ -332,3 +378,35 @@ class BrainPlanner:
             f"理由: {decision.reasoning}\n"
             f"置信度: [{confidence_bar}] {decision.confidence:.1%}"
         )
+
+    @staticmethod
+    def _should_search(content: str) -> bool:
+        if not content.strip():
+            return False
+        temporal_keywords = (
+            "今天",
+            "现在",
+            "最新",
+            "活动",
+            "更新",
+            "版本",
+            "新闻",
+            "价格",
+            "开服",
+            "维护",
+            "限时",
+            "公告",
+            "什么时候",
+            "几点",
+        )
+        question_markers = ("吗", "么", "？", "?")
+        return any(word in content for word in temporal_keywords) and (
+            any(marker in content for marker in question_markers)
+            or any(word in content for word in ("活动", "公告", "更新", "维护", "新闻"))
+        )
+
+    @staticmethod
+    def _build_search_query(content: str) -> str:
+        cleaned = content.strip()
+        cleaned = cleaned.replace("@菇菇", "").replace("菇菇", "").strip()
+        return cleaned[:80]
