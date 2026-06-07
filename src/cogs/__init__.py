@@ -10,6 +10,7 @@ from .language import LanguageCog
 from .misc import MiscCog
 from .music import MusicCog
 from .voice_chat import VoiceChatCog
+from .daily_news import DailyNewsCog
 from .knowledge_admin import KnowledgeAdminCog
 
 async def register_cogs(bot: commands.Bot, cfg: Config, services: AppServices | None = None) -> None:
@@ -32,4 +33,9 @@ def _build_cogs(
         MiscCog(bot, cfg),
         VoiceChatCog(bot, cfg),
         KnowledgeAdminCog(bot, cfg, services=services),
+        *(
+            [DailyNewsCog(bot, cfg, services)]
+            if services is not None
+            else []
+        ),
     )

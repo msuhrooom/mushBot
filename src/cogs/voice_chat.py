@@ -252,7 +252,7 @@ class VoiceChatCog(commands.Cog):
                 
                 if self.ai_cog:
                     session = self.ai_cog.sessions.get_session(user_id)
-                    ai_reply = self.ai_cog.engine.generate_reply(text, session=session)
+                    ai_reply = await self.ai_cog.engine.generate_reply(text, session=session)
                     self.ai_cog.sessions.save_session(user_id, session)
                     await channel.send(f"🍄 {ai_reply}")
                 else:

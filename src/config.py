@@ -25,6 +25,7 @@ class Config:
     knowledge_min_auto_approve_confidence: float = 0.85
     deepseek_model: str = "deepseek-chat"
     search_provider: str = "default"
+    admin_user_id: int = 0
 
 
 def load_config() -> Config:
@@ -67,6 +68,10 @@ def load_config() -> Config:
         knowledge_min_auto_approve_confidence = 0.85
     deepseek_model = os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
     search_provider = os.getenv("KNOWLEDGE_SEARCH_PROVIDER", "default")
+    try:
+        admin_user_id = int(os.getenv("ADMIN_USER_ID", "0"))
+    except ValueError:
+        admin_user_id = 0
 
     return Config(
         token=token,
@@ -80,4 +85,5 @@ def load_config() -> Config:
         knowledge_min_auto_approve_confidence=knowledge_min_auto_approve_confidence,
         deepseek_model=deepseek_model,
         search_provider=search_provider,
+        admin_user_id=admin_user_id,
     )
