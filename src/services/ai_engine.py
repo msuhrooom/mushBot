@@ -1,19 +1,19 @@
 """AI engine for chat responses with personality via DeepSeek."""
 
 import os
-import httpx
-import json
+
+from services.llm_client import LLMClient
 
 
 class AIEngine:
-    def __init__(self):
+    def __init__(self, llm_client: LLMClient | None = None):
         """Initialize DeepSeek client with personality."""
-        self.api_key = os.getenv("DEEPSEEK_API_KEY")
-        if not self.api_key:
+        self.llm_client = llm_client or LLMClient()
+        self.api_key = self.llm_client.api_key
+        if not self.llm_client.is_available:
             print("Warning: DEEPSEEK_API_KEY not set, AI features will echo")
-            self.api_key = None
         
-        self.base_url = "https://api.deepseek.com/v1/chat/completions"
+        self.base_url = self.llm_client.base_url
         
         # Define your bot's personality here!
         self.system_prompt = """
@@ -30,7 +30,7 @@ class AIEngine:
 - 只在顺嘴、合适的时候插一句
 
 你的整体气质：
-- 如果发现用户对你卖萌，你也得以卖萌恢复
+- 如果发现用户对你卖萌，你也得以卖萌回复
 - 偶尔通过在句尾加“喵”来卖萌
 - 随意、接地气
 - 有一点点毒，但只对事情，不对人
@@ -124,24 +124,12 @@ class AIEngine:
         messages.append({"role": "user", "content": prompt})
         
         try:
-            headers = {
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json"
-            }
-            
-            data = {
-                "model": "deepseek-chat",
-                "messages": messages,
-                "max_tokens": 150,
-                "temperature": 0.7
-            }
-            
-            with httpx.Client(timeout=30.0) as client:
-                response = client.post(self.base_url, headers=headers, json=data)
-                response.raise_for_status()
-                result = response.json()
-            
-            reply = result["choices"][0]["message"]["content"]
+            reply = self.llm_client.chat_sync(
+                messages,
+                max_tokens=150,
+                temperature=0.7,
+                timeout=30.0,
+            )
             
             # Save to session history
             if session is not None:

@@ -6,6 +6,18 @@
 __pycache__/
 *.pyc
 *.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
 # Editor / OS junk
 .DS_Store
+
+# Runtime state
+data/*.json
+src/data/*.json
+
+# Local artifacts
+*.backup
+models/
+*.zip

@@ -78,22 +78,6 @@ class MongoDBManager:
             # User preferences: indexed by user_id
             await self.db.user_preferences.create_index("user_id", unique=True)
             
-            # Game knowledge: compound indexes for per-server queries
-            await self.db.game_knowledge.create_index([
-                ("guild_id", ASCENDING),
-                ("keyword", ASCENDING)
-            ])
-            await self.db.game_knowledge.create_index([
-                ("guild_id", ASCENDING),
-                ("game_type", ASCENDING)
-            ])
-            await self.db.game_knowledge.create_index("is_global")
-            await self.db.game_knowledge.create_index("keyword")  # For global search
-            await self.db.game_knowledge.create_index(
-                "learned_at",
-                expireAfterSeconds=2592000  # 30 days
-            )
-            
             # User memories: indexed by user_id and memory_type, with TTL for STM
             await self.db.user_memories.create_index([
                 ("user_id", ASCENDING),
@@ -105,18 +89,24 @@ class MongoDBManager:
             )
             await self.db.user_memories.create_index("created_at")
             
-            # Internet slang: compound indexes for per-server queries
-            await self.db.internet_slang.create_index([
+            # Knowledge v2: approved entries and review candidates.
+            # These collections intentionally do not replace or migrate legacy
+            # game_knowledge / internet_slang data.
+            await self.db.knowledge_entries.create_index("entry_id", unique=True)
+            await self.db.knowledge_entries.create_index([
                 ("guild_id", ASCENDING),
+                ("domain", ASCENDING),
                 ("keyword", ASCENDING)
             ])
-            await self.db.internet_slang.create_index("is_global")
-            await self.db.internet_slang.create_index("keyword")  # For global search
-            await self.db.internet_slang.create_index(
-                "learned_at",
-                expireAfterSeconds=7776000  # 90 days
-            )
-            await self.db.internet_slang.create_index("use_count")
+            await self.db.knowledge_entries.create_index("scope")
+            await self.db.knowledge_entries.create_index("aliases")
+
+            await self.db.knowledge_candidates.create_index("candidate_id", unique=True)
+            await self.db.knowledge_candidates.create_index([
+                ("guild_id", ASCENDING),
+                ("status", ASCENDING)
+            ])
+            await self.db.knowledge_candidates.create_index("created_at")
             
             logging.info("MongoDB indexes created successfully")
         except Exception as e:
@@ -679,6 +669,11 @@ class MongoDBManager:
                 "context": context,
                 "created_at": now
             }
+
+            if "guild_id" in context:
+                doc["guild_id"] = str(context["guild_id"])
+            if "channel_id" in context:
+                doc["channel_id"] = str(context["channel_id"])
             
             if expires_at:
                 doc["expires_at"] = expires_at

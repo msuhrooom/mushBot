@@ -1,0 +1,125 @@
+"""Application service container for mushBot."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
+
+from config import Config
+from services.ai_engine import AIEngine
+from services.llm_client import LLMClient
+from services.memory_manager import get_memory_manager, MemoryManager
+from services.mongodb_manager import MongoDBManager
+from services.session_manager import SessionManager
+from services.user_profiler import get_user_profiler, UserProfiler
+from services.knowledge_v2 import (
+    KnowledgeCandidateRepository,
+    KnowledgeCandidateService,
+    KnowledgeEntryRepository,
+    KnowledgeRiskAssessor,
+    KnowledgeService,
+)
+from services.repositories import (
+    FeedbackRepository,
+    GuildStatsRepository,
+    MemoryRepository,
+    MessageHistoryRepository,
+    SessionRepository,
+    UserPreferenceRepository,
+)
+from chat.brain.planner import BrainPlanner
+from chat.knowledge.knowledge_searcher import KnowledgeSearcher
+
+
+@dataclass
+class AppServices:
+    """Shared dependencies used by cogs and background tasks."""
+
+    config: Config
+    mongo: MongoDBManager
+    llm_client: LLMClient
+    ai_engine: AIEngine
+    session_manager: SessionManager
+    memory_manager: MemoryManager
+    user_profiler: UserProfiler
+    brain_planner: BrainPlanner
+    session_repository: SessionRepository
+    message_history_repository: MessageHistoryRepository
+    feedback_repository: FeedbackRepository
+    guild_stats_repository: GuildStatsRepository
+    user_preference_repository: UserPreferenceRepository
+    memory_repository: MemoryRepository
+    knowledge_entries: KnowledgeEntryRepository
+    knowledge_candidates: KnowledgeCandidateRepository
+    knowledge_risk_assessor: KnowledgeRiskAssessor
+    knowledge_service: KnowledgeService
+    knowledge_candidate_service: KnowledgeCandidateService
+
+    @property
+    def auto_candidate_learning_enabled(self) -> bool:
+        return self.config.auto_candidate_learning
+
+    async def setup_indexes(self) -> None:
+        await self.knowledge_entries.setup_indexes()
+        await self.knowledge_candidates.setup_indexes()
+
+
+def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
+    """Build all shared services once during bot startup."""
+    llm_client = LLMClient(default_model=cfg.deepseek_model)
+    ai_engine = AIEngine(llm_client=llm_client)
+    session_manager = SessionManager(cfg.data_dir)
+    memory_manager = get_memory_manager(mongo)
+    user_profiler = get_user_profiler(mongo)
+    brain_planner = BrainPlanner(llm_client=llm_client)
+    session_repository = SessionRepository(mongo)
+    message_history_repository = MessageHistoryRepository(mongo)
+    feedback_repository = FeedbackRepository(mongo)
+    guild_stats_repository = GuildStatsRepository(mongo)
+    user_preference_repository = UserPreferenceRepository(mongo)
+    memory_repository = MemoryRepository(mongo)
+
+    knowledge_entries = KnowledgeEntryRepository(mongo)
+    knowledge_service = KnowledgeService(knowledge_entries)
+    knowledge_candidates = KnowledgeCandidateRepository(mongo)
+    knowledge_risk_assessor = KnowledgeRiskAssessor(
+        trusted_domains=cfg.knowledge_trusted_domains,
+        min_auto_approve_confidence=cfg.knowledge_min_auto_approve_confidence,
+        auto_approve_low_risk=cfg.auto_approve_low_risk,
+    )
+
+    def searcher_factory(guild_id: Optional[int]) -> KnowledgeSearcher:
+        return KnowledgeSearcher(
+            llm_client=llm_client,
+            mongo_manager=mongo,
+            guild_id=guild_id,
+        )
+
+    knowledge_candidate_service = KnowledgeCandidateService(
+        candidate_repository=knowledge_candidates,
+        knowledge_service=knowledge_service,
+        searcher_factory=searcher_factory,
+        risk_assessor=knowledge_risk_assessor,
+    )
+
+    return AppServices(
+        config=cfg,
+        mongo=mongo,
+        llm_client=llm_client,
+        ai_engine=ai_engine,
+        session_manager=session_manager,
+        memory_manager=memory_manager,
+        user_profiler=user_profiler,
+        brain_planner=brain_planner,
+        session_repository=session_repository,
+        message_history_repository=message_history_repository,
+        feedback_repository=feedback_repository,
+        guild_stats_repository=guild_stats_repository,
+        user_preference_repository=user_preference_repository,
+        memory_repository=memory_repository,
+        knowledge_entries=knowledge_entries,
+        knowledge_candidates=knowledge_candidates,
+        knowledge_risk_assessor=knowledge_risk_assessor,
+        knowledge_service=knowledge_service,
+        knowledge_candidate_service=knowledge_candidate_service,
+    )

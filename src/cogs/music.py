@@ -275,13 +275,21 @@ class MusicCog(commands.Cog):
                 return
 
         self.now_playing[guild_id] = track
+        
+        # Fetch fresh stream URL to avoid 403 errors from expired URLs
+        stream_url = await self.youtube.get_stream_url(track.webpage_url)
+        if not stream_url:
+            await ctx.send(f"⚠️ Failed to get stream URL for: {track.title}")
+            # Try next track
+            await self.start_next(ctx, vc)
+            return
 
         def after_playback(error: Exception | None) -> None:
             coro = self._after_track(ctx, vc, error)
             asyncio.run_coroutine_threadsafe(coro, self.bot.loop)
 
         source = discord.FFmpegPCMAudio(
-            track.stream_url,
+            stream_url,
             before_options=FFMPEG_BEFORE_OPTS,
             options=FFMPEG_OPTS,
         )

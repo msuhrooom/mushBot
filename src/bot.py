@@ -9,10 +9,9 @@ from config import load_config
 from cogs import register_cogs
 from utils.logger import setup_logging
 from services.mongodb_manager import get_mongodb_manager
+from services.app_services import build_app_services
 from services.tasks import MongoDBCleanupTask
 from services.learning_task import UserLearningTask
-from services.memory_manager import get_memory_manager
-from services.user_profiler import get_user_profiler
 from manager.async_task_manager import async_task_manager
 from common.events import event_manager, EventType
 from chat.mood.mood_manager import mood_manager
@@ -83,22 +82,21 @@ async def main() -> None:
         logger.info("MongoDB initialized and indexes created")
     else:
         logger.info("MongoDB not configured, using JSON file storage")
+
+    services = build_app_services(cfg, mongo)
+    await services.setup_indexes()
+    logger.info("Application services initialized")
     
     bot = create_bot(cfg)
-    await register_cogs(bot, cfg)
+    await register_cogs(bot, cfg, services)
     logger.info("Starting bot with prefix '%s'", cfg.prefix)
-    
-    # Initialize memory and profiler systems
-    memory_manager = get_memory_manager(mongo)
-    user_profiler = get_user_profiler(mongo)
-    logger.info("Memory Manager and User Profiler initialized")
     
     # Register background tasks
     if mongo.enabled:
         await async_task_manager.add_task(MongoDBCleanupTask())
         await async_task_manager.add_task(UserLearningTask(
-            memory_manager=memory_manager,
-            user_profiler=user_profiler
+            memory_manager=services.memory_manager,
+            user_profiler=services.user_profiler
         ))
         logger.info("Registered background tasks (cleanup + learning)")
     

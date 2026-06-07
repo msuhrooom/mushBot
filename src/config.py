@@ -13,6 +13,18 @@ class Config:
     default_lang: str
     data_dir: str = "data"
     mongodb_uri: str = ""
+    auto_candidate_learning: bool = False
+    auto_approve_low_risk: bool = True
+    knowledge_trusted_domains: tuple[str, ...] = (
+        "zh.moegirl.org.cn",
+        "wiki.biligame.com",
+        "fandom.com",
+        "wikipedia.org",
+        "bilibili.com/read",
+    )
+    knowledge_min_auto_approve_confidence: float = 0.85
+    deepseek_model: str = "deepseek-chat"
+    search_provider: str = "default"
 
 
 def load_config() -> Config:
@@ -26,6 +38,35 @@ def load_config() -> Config:
     default_lang = os.getenv("DEFAULT_LANG", "en")
     data_dir = os.getenv("DATA_DIR", "data")
     mongodb_uri = os.getenv("MONGODB_URI", "")
+    auto_candidate_learning = os.getenv("AUTO_CANDIDATE_LEARNING", "false").lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    auto_approve_low_risk = os.getenv("AUTO_APPROVE_LOW_RISK", "true").lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    trusted_domains_raw = os.getenv(
+        "KNOWLEDGE_TRUSTED_DOMAINS",
+        "zh.moegirl.org.cn,wiki.biligame.com,fandom.com,wikipedia.org,bilibili.com/read",
+    )
+    knowledge_trusted_domains = tuple(
+        domain.strip().lower()
+        for domain in trusted_domains_raw.split(",")
+        if domain.strip()
+    )
+    try:
+        knowledge_min_auto_approve_confidence = float(
+            os.getenv("KNOWLEDGE_MIN_AUTO_APPROVE_CONFIDENCE", "0.85")
+        )
+    except ValueError:
+        knowledge_min_auto_approve_confidence = 0.85
+    deepseek_model = os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
+    search_provider = os.getenv("KNOWLEDGE_SEARCH_PROVIDER", "default")
 
     return Config(
         token=token,
@@ -33,4 +74,10 @@ def load_config() -> Config:
         default_lang=default_lang,
         data_dir=data_dir,
         mongodb_uri=mongodb_uri,
+        auto_candidate_learning=auto_candidate_learning,
+        auto_approve_low_risk=auto_approve_low_risk,
+        knowledge_trusted_domains=knowledge_trusted_domains,
+        knowledge_min_auto_approve_confidence=knowledge_min_auto_approve_confidence,
+        deepseek_model=deepseek_model,
+        search_provider=search_provider,
     )

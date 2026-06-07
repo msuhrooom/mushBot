@@ -1,15 +1,13 @@
 """Knowledge Searcher - Searches web and extracts knowledge using LLM."""
 
-import os
 import httpx
-import json
 import logging
 import re
 from typing import Optional
 from dataclasses import dataclass
 from duckduckgo_search import DDGS
 from googlesearch import search as google_search
-from bs4 import BeautifulSoup
+from services.llm_client import LLMClient
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +39,14 @@ class KnowledgeSearcher:
     4. Returns structured knowledge ready for storage
     """
     
-    def __init__(self, api_key: Optional[str] = None, base_url: str = "https://api.deepseek.com/v1/chat/completions", mongo_manager=None, guild_id: Optional[int] = None):
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        base_url: str = "https://api.deepseek.com/v1/chat/completions",
+        mongo_manager=None,
+        guild_id: Optional[int] = None,
+        llm_client: Optional[LLMClient] = None,
+    ):
         """Initialize the knowledge searcher.
         
         Args:
@@ -50,8 +55,9 @@ class KnowledgeSearcher:
             mongo_manager: MongoDB manager for accessing game context
             guild_id: Optional guild ID for server-specific knowledge
         """
-        self.api_key = api_key or os.getenv("DEEPSEEK_API_KEY")
-        self.base_url = base_url
+        self.llm_client = llm_client or LLMClient(api_key=api_key, base_url=base_url)
+        self.api_key = self.llm_client.api_key
+        self.base_url = self.llm_client.base_url
         self.mongo = mongo_manager
         self.guild_id = guild_id
         
@@ -315,27 +321,12 @@ class KnowledgeSearcher:
 
             logger.info(f"📝 Extracting knowledge with LLM...")
             
-            # Call LLM
-            headers = {
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json"
-            }
-            
-            data = {
-                "model": "deepseek-chat",
-                "messages": [
-                    {"role": "user", "content": prompt}
-                ],
-                "max_tokens": 200,
-                "temperature": 0.3
-            }
-            
-            with httpx.Client(timeout=30.0) as client:
-                response = client.post(self.base_url, headers=headers, json=data)
-                response.raise_for_status()
-                result = response.json()
-            
-            summary = result["choices"][0]["message"]["content"].strip()
+            summary = self.llm_client.chat_sync(
+                [{"role": "user", "content": prompt}],
+                max_tokens=200,
+                temperature=0.3,
+                timeout=30.0,
+            ).strip()
             sources = [r.url for r in search_results]
             
             logger.info(f"✅ Knowledge extracted: {summary[:50]}...")
