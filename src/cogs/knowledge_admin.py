@@ -221,7 +221,7 @@ class KnowledgeAdminCog(commands.Cog):
             return
 
         embed = discord.Embed(title=title, color=discord.Color.gold())
-        for candidate in candidates[:10]:
+        for candidate in candidates:
             embed.add_field(
                 name=f"{candidate.candidate_id} · {candidate.keyword} · {candidate.status}",
                 value=(
@@ -290,15 +290,28 @@ class KnowledgeAdminCog(commands.Cog):
             f"{status}: {count}" for status, count in candidate_counts.items()
         )
         auto_approved = source_counts.get("auto_approved", 0)
+        pending = candidate_counts.get(CandidateStatus.PENDING.value, 0)
+        rejected = candidate_counts.get(CandidateStatus.REJECTED.value, 0)
 
         embed = discord.Embed(title="Knowledge v2 统计", color=discord.Color.blue())
-        embed.add_field(name="已批准知识", value=domain_lines or "0", inline=False)
+        embed.add_field(
+            name="健康指标",
+            value=(
+                f"approved entries: {stats['total']}\n"
+                f"pending candidates: {pending}\n"
+                f"rejected candidates: {rejected}\n"
+                f"auto-approved entries: {auto_approved}"
+            ),
+            inline=False,
+        )
+        embed.add_field(name="已批准知识分类", value=domain_lines or "0", inline=False)
         embed.add_field(name="候选状态", value=candidate_lines or "0", inline=False)
         embed.add_field(
             name="自动学习",
             value=(
                 f"auto-approved: {auto_approved}\n"
-                f"pending: {candidate_counts.get(CandidateStatus.PENDING.value, 0)}"
+                f"pending: {pending}\n"
+                f"如 pending 快速增长，先关闭 AUTO_CANDIDATE_LEARNING"
             ),
             inline=False,
         )
@@ -558,10 +571,13 @@ class KnowledgeAdminCog(commands.Cog):
             title=f"候选 {candidate.candidate_id}",
             color=color,
         )
+        risk_value = (
+            f"risk: {candidate.risk_level}\n"
+            f"action: {candidate.auto_action}\n"
+            f"confidence: {candidate.confidence:.2f}"
+        )
         embed.add_field(name="状态", value=candidate.status, inline=True)
-        embed.add_field(name="风险", value=candidate.risk_level, inline=True)
-        embed.add_field(name="自动动作", value=candidate.auto_action, inline=True)
-        embed.add_field(name="置信度", value=f"{candidate.confidence:.2f}", inline=True)
+        embed.add_field(name="风险评估", value=risk_value, inline=True)
         embed.add_field(name="关键词", value=candidate.keyword, inline=True)
         embed.add_field(
             name="分类",
