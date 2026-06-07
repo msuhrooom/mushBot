@@ -111,7 +111,11 @@ class AIChatCog(commands.Cog):
         
         # 记录消息
         self._record_message(message)
-        
+
+        # 立刻描述图片并存入记录，让 planner 和后续对话都能看到图片内容
+        if message.attachments and self.image_describer and self.image_describer.is_available:
+            await self._enrich_record_with_image_desc(message, context_key)
+
         # 检查是否 @ bot
         if self.bot.user in message.mentions:
             await self._handle_mention(message)
@@ -698,18 +702,73 @@ class AIChatCog(commands.Cog):
                 guild_id,
             )
     
+    async def _enrich_record_with_image_desc(
+        self, message: discord.Message, context_key: tuple[int, int]
+    ) -> None:
+        """描述消息里的图片，把描述嵌入 recent_messages 记录，让 planner 和上下文可见。"""
+        _log = logging.getLogger("ai_chat")
+        image_atts = [
+            att for att in message.attachments
+            if (att.content_type and att.content_type.startswith("image/"))
+            or (att.filename or "").lower().endswith((".jpg", ".jpeg", ".png", ".gif", ".webp"))
+        ]
+        if not image_atts:
+            return
+        descs = []
+        for att in image_atts:
+            desc = await self.image_describer.describe(att.url)
+            if desc:
+                descs.append(desc)
+        if not descs:
+            return
+        combined = "；".join(descs)
+        # 把描述嵌入 recent_messages 的对应记录
+        recent = self.recent_messages.get(context_key, [])
+        for i, record in enumerate(recent):
+            if record[5].id == message.id:
+                ts, uid, content, has_img, has_lnk, msg = record
+                enriched = f"{content} [图：{combined}]".strip() if content else f"[图：{combined}]"
+                recent[i] = (ts, uid, enriched, has_img, has_lnk, msg)
+                _log.debug("[vision] stored description in context: %s", combined)
+                break
+
     async def _append_image_descriptions(self, prompt: str, message: discord.Message) -> str:
-        """如果消息有图片且 ImageDescriber 可用，把描述追加到 prompt 末尾。"""
+        """把图片描述追加到 prompt 末尾。优先复用已缓存的描述，避免重复调 API。"""
+        _log = logging.getLogger("ai_chat")
         if not self.image_describer or not self.image_describer.is_available:
             return prompt
+
+        # 优先从 recent_messages 缓存里取（_enrich_record_with_image_desc 已经存过了）
+        if message.guild:
+            context_key = (message.guild.id, message.channel.id)
+            for record in self.recent_messages.get(context_key, []):
+                if record[5].id == message.id:
+                    content = record[2]
+                    start = content.find("[图：")
+                    if start != -1:
+                        end = content.find("]", start)
+                        if end != -1:
+                            cached = content[start + 3 : end]
+                            prompt += f"\n\n[图片内容：{cached}]"
+                            _log.debug("[vision] using cached description: %s", cached)
+                            return prompt
+                    break
+
+        # 缓存未命中时（如 @mention 路径），直接描述
+        image_atts = [
+            att for att in message.attachments
+            if (att.content_type and att.content_type.startswith("image/"))
+            or (att.filename or "").lower().endswith((".jpg", ".jpeg", ".png", ".gif", ".webp"))
+        ]
+        _log.debug("[vision] %d image attachment(s) to describe (no cache)", len(image_atts))
         descs = []
-        for att in message.attachments:
-            if att.content_type and att.content_type.startswith("image/"):
-                desc = await self.image_describer.describe(att.url)
-                if desc:
-                    descs.append(desc)
+        for att in image_atts:
+            desc = await self.image_describer.describe(att.url)
+            if desc:
+                descs.append(desc)
         if descs:
             prompt += f"\n\n[图片内容：{'；'.join(descs)}]"
+            _log.debug("[vision] injected fresh description: %s", descs)
         return prompt
 
     async def _get_relevant_knowledge_for_context(self, message_content: str, guild_id: int) -> List[str]:
