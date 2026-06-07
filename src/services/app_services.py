@@ -29,6 +29,7 @@ from services.repositories import (
 )
 from chat.brain.planner import BrainPlanner
 from chat.knowledge.knowledge_searcher import KnowledgeSearcher
+from services.image_describer import ImageDescriber
 
 
 @dataclass
@@ -54,6 +55,7 @@ class AppServices:
     knowledge_risk_assessor: KnowledgeRiskAssessor
     knowledge_service: KnowledgeService
     knowledge_candidate_service: KnowledgeCandidateService
+    image_describer: Optional[ImageDescriber]
 
     @property
     def auto_candidate_learning_enabled(self) -> bool:
@@ -102,6 +104,16 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         risk_assessor=knowledge_risk_assessor,
     )
 
+    image_describer = (
+        ImageDescriber(
+            api_key=cfg.vision_api_key,
+            model=cfg.vision_model,
+            base_url=cfg.vision_base_url,
+        )
+        if cfg.vision_api_key
+        else None
+    )
+
     return AppServices(
         config=cfg,
         mongo=mongo,
@@ -122,4 +134,5 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         knowledge_risk_assessor=knowledge_risk_assessor,
         knowledge_service=knowledge_service,
         knowledge_candidate_service=knowledge_candidate_service,
+        image_describer=image_describer,
     )
