@@ -39,7 +39,7 @@ class DailyNewsCog(commands.Cog):
     # Scheduled task                                                       #
     # ------------------------------------------------------------------ #
 
-    @tasks.loop(time=datetime.time(hour=0, minute=0, second=0, tzinfo=datetime.timezone.utc))
+    @tasks.loop(time=datetime.time(hour=23, minute=0, second=0, tzinfo=datetime.timezone.utc))  # UTC 23:00 = 伦敦夏令时 00:00 (BST/UTC+1)
     async def daily_task(self) -> None:
         for guild in self.bot.guilds:
             await self._run_for_guild(guild)
