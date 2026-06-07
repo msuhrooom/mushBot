@@ -26,9 +26,6 @@ from services.knowledge_v2 import (
 
 logger = logging.getLogger("knowledge_admin")
 
-ADMIN_USER_ID = 770774543148384256
-
-
 class KnowledgeAdminCog(commands.Cog):
     """Knowledge v2 command adapter.
 
@@ -62,7 +59,7 @@ class KnowledgeAdminCog(commands.Cog):
             )
 
     def _check_admin(self, user_id: int) -> bool:
-        return user_id == ADMIN_USER_ID
+        return bool(self.cfg.admin_user_id) and user_id == self.cfg.admin_user_id
 
     def _check_server_admin(self, ctx: commands.Context) -> bool:
         if self._check_admin(ctx.author.id):

@@ -1,5 +1,6 @@
 """AI engine for chat responses with personality via DeepSeek."""
 
+import logging
 import os
 
 from services.llm_client import LLMClient
@@ -11,7 +12,7 @@ class AIEngine:
         self.llm_client = llm_client or LLMClient()
         self.api_key = self.llm_client.api_key
         if not self.llm_client.is_available:
-            print("Warning: DEEPSEEK_API_KEY not set, AI features will echo")
+            logging.getLogger("ai_engine").warning("DEEPSEEK_API_KEY not set, AI features will echo")
         
         self.base_url = self.llm_client.base_url
         
@@ -109,49 +110,42 @@ class AIEngine:
 你只是一个不想惹事的群友，  
 顺嘴说了一句。"""
     
-    def generate_reply(self, prompt: str, session: dict | None = None) -> str:
+    async def generate_reply(self, prompt: str, session: dict | None = None) -> str:
         """Generate reply using DeepSeek with personality (text-only)."""
         if not self.api_key:
             return f"Echo: {prompt}"
-        
+
         messages = [{"role": "system", "content": self.system_prompt}]
-        
-        # Add conversation history if available
+
         if session and "messages" in session:
             messages.extend(session["messages"])
-        
-        # Add user's current message (text only)
+
         messages.append({"role": "user", "content": prompt})
-        
+
         try:
-            reply = self.llm_client.chat_sync(
+            reply = await self.llm_client.chat(
                 messages,
                 max_tokens=150,
                 temperature=0.7,
                 timeout=30.0,
             )
-            
-            # Save to session history
+
             if session is not None:
                 if "messages" not in session:
                     session["messages"] = []
                 session["messages"].append({"role": "user", "content": prompt})
                 session["messages"].append({"role": "assistant", "content": reply})
-                # Keep last 10 messages to avoid token limits
                 session["messages"] = session["messages"][-10:]
-            
+
             return reply
-        
+
         except Exception as e:
-            import traceback
-            error_details = traceback.format_exc()
-            print(f"DeepSeek error: {e}")
-            print(f"Full traceback:\n{error_details}")
+            logging.getLogger("ai_engine").exception("DeepSeek error")
             return f"Sorry, I had trouble thinking 🍄 Error: {str(e)}"
-    
-    def reply(self, user_id: int, prompt: str) -> str:
-        """Simple compatibility wrapper used by voice chat."""
-        return self.generate_reply(prompt, session=None)
+
+    async def reply(self, user_id: int, prompt: str) -> str:
+        """Compatibility wrapper used by voice chat."""
+        return await self.generate_reply(prompt, session=None)
 
 
 # Module-level instance for code paths that import `ai`.
