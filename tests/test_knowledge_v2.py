@@ -6,7 +6,8 @@ import os
 import sys
 from types import SimpleNamespace
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src"))
+ROOT = os.path.dirname(os.path.dirname(__file__))
+sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from chat.knowledge.knowledge_searcher import Knowledge
 from config import Config
@@ -29,7 +30,7 @@ from services.llm_client import LLMClient
 from services.mongodb_manager import MongoDBManager
 
 knowledge_admin_path = os.path.join(
-    os.path.dirname(__file__),
+    ROOT,
     "src",
     "cogs",
     "knowledge_admin.py",
