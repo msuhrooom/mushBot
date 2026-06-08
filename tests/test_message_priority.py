@@ -4,7 +4,7 @@ import sys
 import os
 
 # Add src to path - need to be careful with imports to avoid discord
-src_path = os.path.join(os.path.dirname(__file__), 'src')
+src_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'src')
 sys.path.insert(0, src_path)
 
 # Import planner and context modules directly

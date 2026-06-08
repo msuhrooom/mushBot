@@ -28,8 +28,13 @@ from services.repositories import (
     SessionRepository,
     UserPreferenceRepository,
 )
+from chat.agent import AgentContextAssembler, AgentRuntime
 from chat.brain.planner import BrainPlanner
+from chat.context.context_builder import ContextBuilder
 from chat.knowledge.knowledge_searcher import KnowledgeSearcher
+from chat.mood.mood_manager import mood_manager
+from chat.reaction.reaction_selector import ReactionSelector
+from chat.reply.reply_generator import ReplyGenerator
 from services.image_describer import ImageDescriber
 from services.search_tool import SearchToolService
 
@@ -60,6 +65,8 @@ class AppServices:
     knowledge_candidate_service: KnowledgeCandidateService
     image_describer: Optional[ImageDescriber]
     search_tool_service: SearchToolService
+    agent_context_assembler: AgentContextAssembler
+    agent_runtime: AgentRuntime
 
     @property
     def auto_candidate_learning_enabled(self) -> bool:
@@ -115,6 +122,23 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         searcher_factory,
         cache_seconds=cfg.search_action_cache_seconds,
     )
+    agent_context_assembler = AgentContextAssembler(
+        ContextBuilder(bot_name="菇菇"),
+        memory_recall_service=memory_recall_service,
+        knowledge_service=knowledge_service,
+        active_memory_recall=cfg.active_memory_recall,
+        memory_recall_limit=cfg.memory_recall_limit,
+    )
+    agent_runtime = AgentRuntime(
+        context_assembler=agent_context_assembler,
+        planner=brain_planner,
+        ai_engine=ai_engine,
+        session_manager=session_manager,
+        reply_generator=ReplyGenerator(bot_name="菇菇"),
+        reaction_selector=ReactionSelector(),
+        mood_manager=mood_manager,
+        search_tool_service=search_tool_service,
+    )
 
     image_describer = (
         ImageDescriber(
@@ -149,4 +173,6 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         knowledge_candidate_service=knowledge_candidate_service,
         image_describer=image_describer,
         search_tool_service=search_tool_service,
+        agent_context_assembler=agent_context_assembler,
+        agent_runtime=agent_runtime,
     )

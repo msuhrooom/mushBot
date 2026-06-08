@@ -18,6 +18,7 @@ from services.app_services import AppServices
 from services.knowledge_v2 import KnowledgeService, KnowledgeCandidateService
 from services.memory_recall import MemoryRecallService
 from services.search_tool import SearchToolService
+from chat.agent import AgentInput, AgentOutcome, AgentOutcomeKind, AgentRuntime
 from chat.context.context_builder import ContextBuilder, BotState
 from chat.brain.planner import BrainPlanner
 from chat.mood.mood_manager import mood_manager
@@ -54,6 +55,9 @@ class AIChatCog(commands.Cog):
         self.search_tool_service: SearchToolService | None = (
             services.search_tool_service if services else None
         )
+        self.agent_runtime: AgentRuntime | None = services.agent_runtime if services else None
+        if self.agent_runtime:
+            self.agent_runtime.post_process_reply = self._post_process_reply
         self.context_builder = ContextBuilder(bot_name="菇菇")
         self.brain_planner = services.brain_planner if services else BrainPlanner()
         self.reaction_selector = ReactionSelector()
@@ -131,13 +135,18 @@ class AIChatCog(commands.Cog):
         if not self._is_eligible_to_interrupt(context_key):
             return
         
-        # Use Brain Planner to decide if should interrupt
         recent = self.recent_messages.get(context_key, [])
         state = self.joke_state[context_key]  # Get state for this channel
-        
-        # Build context for planner
+
+        if not self.agent_runtime:
+            await self._legacy_interrupt_decision(message, context_key, recent, state)
+            return
+
+        now = time.time()
+        if now - self.last_reply_times.get(context_key, 0) < self.REPLY_COOLDOWN_SECONDS:
+            return
+
         mood_state = mood_manager.get_mood_state(guild_id)
-        
         bot_state = BotState(
             mood=mood_state.current_mood.value,
             bot_focus_count=state['bot_focus_count'],
@@ -145,7 +154,23 @@ class AIChatCog(commands.Cog):
             cooldown_count=state['cooldown'],
             recent_joke=state['recent_joke']
         )
-        
+        outcome = await self.agent_runtime.handle_message(
+            self._agent_input_from_message(message, is_mentioned=False),
+            recent_messages=recent,
+            bot_state=bot_state,
+        )
+        await self._handle_agent_outcome(message, outcome, context_key)
+
+    async def _legacy_interrupt_decision(self, message, context_key, recent, state) -> None:
+        guild_id = message.guild.id
+        mood_state = mood_manager.get_mood_state(guild_id)
+        bot_state = BotState(
+            mood=mood_state.current_mood.value,
+            bot_focus_count=state['bot_focus_count'],
+            last_reply_time=state['last_reply_time'],
+            cooldown_count=state['cooldown'],
+            recent_joke=state['recent_joke']
+        )
         conv_context = self.context_builder.build_from_message_data(
             message_data=recent[-10:],
             bot_state=bot_state,
@@ -153,28 +178,82 @@ class AIChatCog(commands.Cog):
             guild_name=message.guild.name if message.guild else None,
             channel_name=message.channel.name if hasattr(message.channel, 'name') else None
         )
-        
         await self._enrich_context_for_message(message, conv_context)
-        
-        # Let the brain planner decide
         decision = await self.brain_planner.decide_action(
             context=conv_context,
-            is_mentioned=False,  # Already handled above
+            is_mentioned=False,
             fallback_enabled=True
         )
-        
-        logging.getLogger("ai_chat").debug(
-            "[PLANNER] %s - %s (confidence: %.1%%)",
-            decision.action.value, decision.reasoning, decision.confidence * 100
-        )
-
         if decision.should_search():
             await self._search_and_reply(message, decision.tool_query or message.content, conv_context)
         elif decision.should_reply():
             await self._interrupt(message, conv_context=conv_context)
         elif decision.should_react():
             await self._react_to_message(message)
-    
+
+    def _agent_input_from_message(self, message: discord.Message, *, is_mentioned: bool) -> AgentInput:
+        has_image = len(message.attachments) > 0 and any(
+            att.content_type and att.content_type.startswith('image/')
+            for att in message.attachments
+        )
+        has_link = 'http://' in message.content or 'https://' in message.content
+        return AgentInput(
+            guild_id=message.guild.id,
+            channel_id=message.channel.id,
+            user_id=message.author.id,
+            bot_user_id=self.bot.user.id,
+            content=message.content,
+            guild_name=message.guild.name if message.guild else None,
+            channel_name=message.channel.name if hasattr(message.channel, 'name') else None,
+            is_mentioned=is_mentioned,
+            has_image=has_image,
+            has_link=has_link,
+            message_length=len(message.content),
+        )
+
+    async def _handle_agent_outcome(
+        self,
+        message: discord.Message,
+        outcome: AgentOutcome,
+        context_key: tuple[int, int],
+    ) -> None:
+        _log = logging.getLogger("ai_chat")
+        if outcome.decision:
+            _log.debug(
+                "[AGENT] %s - %s (confidence: %.1%%)",
+                outcome.decision.action.value,
+                outcome.decision.reasoning,
+                outcome.decision.confidence * 100,
+            )
+
+        if outcome.kind == AgentOutcomeKind.FAILED:
+            _log.warning("[AGENT] failed: %s", outcome.failure_reason)
+            return
+
+        if outcome.kind == AgentOutcomeKind.NO_REPLY or not outcome.should_send:
+            return
+
+        guild_id = message.guild.id
+        state = self.joke_state[context_key]
+        if outcome.kind == AgentOutcomeKind.REACT and outcome.reaction:
+            try:
+                await message.add_reaction(outcome.reaction)
+                mood_manager.apply_bot_reply_cost(guild_id, cost=1.0)
+            except discord.errors.HTTPException as exc:
+                _log.warning("[AGENT] cannot add reaction: %s", exc)
+            return
+
+        if outcome.kind == AgentOutcomeKind.REPLY and outcome.reply_text:
+            if self._is_joke(outcome.reply_text):
+                state['recent_joke'] = True
+                state['cooldown'] = random.randint(2, 3)
+            now = time.time()
+            state['last_reply_time'] = now
+            self.last_reply_times[context_key] = now
+            mood_manager.apply_bot_reply_cost(guild_id)
+            await message.channel.send(outcome.reply_text)
+            return
+
     def _should_ignore(self, message: discord.Message) -> bool:
         """判断是否应该忽略这条消息"""
         # 忽略 bot 自己

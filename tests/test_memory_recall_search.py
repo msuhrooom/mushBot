@@ -5,7 +5,7 @@ from datetime import datetime
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "src"))
 
 from chat.brain.planner import ActionType, BrainPlanner
 from chat.context.context_builder import BotState, ConversationContext, MessageContext
