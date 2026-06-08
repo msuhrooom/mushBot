@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from typing import Optional
 
 from config import Config
@@ -28,7 +29,7 @@ from services.repositories import (
     SessionRepository,
     UserPreferenceRepository,
 )
-from chat.agent import AgentContextAssembler, AgentRuntime
+from chat.agent import AgentContextAssembler, AgentRuntime, AgentTraceRecorder
 from chat.brain.planner import BrainPlanner
 from chat.context.context_builder import ContextBuilder
 from chat.knowledge.knowledge_searcher import KnowledgeSearcher
@@ -65,6 +66,7 @@ class AppServices:
     knowledge_candidate_service: KnowledgeCandidateService
     image_describer: Optional[ImageDescriber]
     search_tool_service: SearchToolService
+    agent_trace_recorder: AgentTraceRecorder
     agent_context_assembler: AgentContextAssembler
     agent_runtime: AgentRuntime
 
@@ -87,7 +89,7 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
     user_profiler = get_user_profiler(mongo)
     brain_planner = BrainPlanner(
         llm_client=llm_client,
-        search_enabled=cfg.search_action_enabled and not cfg.search_action_only_mentioned,
+        search_enabled=cfg.search_action_enabled,
     )
     session_repository = SessionRepository(mongo)
     message_history_repository = MessageHistoryRepository(mongo)
@@ -129,6 +131,9 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         active_memory_recall=cfg.active_memory_recall,
         memory_recall_limit=cfg.memory_recall_limit,
     )
+    agent_trace_recorder = AgentTraceRecorder(
+        os.path.join(cfg.data_dir, "agent_traces.jsonl")
+    )
     agent_runtime = AgentRuntime(
         context_assembler=agent_context_assembler,
         planner=brain_planner,
@@ -138,6 +143,9 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         reaction_selector=ReactionSelector(),
         mood_manager=mood_manager,
         search_tool_service=search_tool_service,
+        trace_recorder=agent_trace_recorder,
+        search_action_enabled=cfg.search_action_enabled,
+        search_action_only_mentioned=cfg.search_action_only_mentioned,
     )
 
     image_describer = (
@@ -173,6 +181,7 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         knowledge_candidate_service=knowledge_candidate_service,
         image_describer=image_describer,
         search_tool_service=search_tool_service,
+        agent_trace_recorder=agent_trace_recorder,
         agent_context_assembler=agent_context_assembler,
         agent_runtime=agent_runtime,
     )

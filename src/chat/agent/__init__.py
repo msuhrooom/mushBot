@@ -9,6 +9,7 @@ from .runtime import (
     AgentOutcomeKind,
     AgentRuntime,
 )
+from .trace import AgentTrace, AgentTraceRecorder
 
 __all__ = [
     "AgentContext",
@@ -18,4 +19,6 @@ __all__ = [
     "AgentOutcome",
     "AgentOutcomeKind",
     "AgentRuntime",
+    "AgentTrace",
+    "AgentTraceRecorder",
 ]

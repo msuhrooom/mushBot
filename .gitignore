@@ -15,7 +15,9 @@ __pycache__/
 
 # Runtime state
 data/*.json
+data/*.jsonl
 src/data/*.json
+src/data/*.jsonl
 
 # Local artifacts
 *.backup

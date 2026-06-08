@@ -5,7 +5,6 @@ import random
 import asyncio
 import logging
 import discord
-from typing import List
 from discord.ext import commands
 
 from config import Config
@@ -16,14 +15,9 @@ from services.memory_manager import get_memory_manager, MemoryImportance
 from services.user_profiler import get_user_profiler
 from services.app_services import AppServices
 from services.knowledge_v2 import KnowledgeService, KnowledgeCandidateService
-from services.memory_recall import MemoryRecallService
-from services.search_tool import SearchToolService
 from chat.agent import AgentInput, AgentOutcome, AgentOutcomeKind, AgentRuntime
-from chat.context.context_builder import ContextBuilder, BotState
-from chat.brain.planner import BrainPlanner
+from chat.context.context_builder import BotState
 from chat.mood.mood_manager import mood_manager
-from chat.reaction.reaction_selector import ReactionSelector
-from chat.reply.reply_generator import ReplyGenerator, ReplyStyle
 
 
 class AIChatCog(commands.Cog):
@@ -49,19 +43,9 @@ class AIChatCog(commands.Cog):
         self.knowledge_candidate_service: KnowledgeCandidateService | None = (
             services.knowledge_candidate_service if services else None
         )
-        self.memory_recall_service: MemoryRecallService | None = (
-            services.memory_recall_service if services else None
-        )
-        self.search_tool_service: SearchToolService | None = (
-            services.search_tool_service if services else None
-        )
         self.agent_runtime: AgentRuntime | None = services.agent_runtime if services else None
         if self.agent_runtime:
             self.agent_runtime.post_process_reply = self._post_process_reply
-        self.context_builder = ContextBuilder(bot_name="菇菇")
-        self.brain_planner = services.brain_planner if services else BrainPlanner()
-        self.reaction_selector = ReactionSelector()
-        self.reply_generator = ReplyGenerator(bot_name="菇菇")
         self.image_describer = services.image_describer if services else None
         
         # 最近消息追踪 ((guild_id, channel_id) -> list of (timestamp, user_id, content, has_image, has_link, message))
@@ -138,10 +122,6 @@ class AIChatCog(commands.Cog):
         recent = self.recent_messages.get(context_key, [])
         state = self.joke_state[context_key]  # Get state for this channel
 
-        if not self.agent_runtime:
-            await self._legacy_interrupt_decision(message, context_key, recent, state)
-            return
-
         now = time.time()
         if now - self.last_reply_times.get(context_key, 0) < self.REPLY_COOLDOWN_SECONDS:
             return
@@ -158,57 +138,37 @@ class AIChatCog(commands.Cog):
             self._agent_input_from_message(message, is_mentioned=False),
             recent_messages=recent,
             bot_state=bot_state,
+            typing_fn=message.channel.typing,
         )
         await self._handle_agent_outcome(message, outcome, context_key)
 
-    async def _legacy_interrupt_decision(self, message, context_key, recent, state) -> None:
-        guild_id = message.guild.id
-        mood_state = mood_manager.get_mood_state(guild_id)
-        bot_state = BotState(
-            mood=mood_state.current_mood.value,
-            bot_focus_count=state['bot_focus_count'],
-            last_reply_time=state['last_reply_time'],
-            cooldown_count=state['cooldown'],
-            recent_joke=state['recent_joke']
-        )
-        conv_context = self.context_builder.build_from_message_data(
-            message_data=recent[-10:],
-            bot_state=bot_state,
-            bot_user_id=self.bot.user.id,
-            guild_name=message.guild.name if message.guild else None,
-            channel_name=message.channel.name if hasattr(message.channel, 'name') else None
-        )
-        await self._enrich_context_for_message(message, conv_context)
-        decision = await self.brain_planner.decide_action(
-            context=conv_context,
-            is_mentioned=False,
-            fallback_enabled=True
-        )
-        if decision.should_search():
-            await self._search_and_reply(message, decision.tool_query or message.content, conv_context)
-        elif decision.should_reply():
-            await self._interrupt(message, conv_context=conv_context)
-        elif decision.should_react():
-            await self._react_to_message(message)
-
-    def _agent_input_from_message(self, message: discord.Message, *, is_mentioned: bool) -> AgentInput:
+    def _agent_input_from_message(
+        self,
+        message: discord.Message,
+        *,
+        is_mentioned: bool,
+        content_override: str | None = None,
+        trigger_type: str = "ambient",
+    ) -> AgentInput:
         has_image = len(message.attachments) > 0 and any(
             att.content_type and att.content_type.startswith('image/')
             for att in message.attachments
         )
         has_link = 'http://' in message.content or 'https://' in message.content
+        content = message.content if content_override is None else content_override
         return AgentInput(
             guild_id=message.guild.id,
             channel_id=message.channel.id,
             user_id=message.author.id,
             bot_user_id=self.bot.user.id,
-            content=message.content,
+            content=content,
             guild_name=message.guild.name if message.guild else None,
             channel_name=message.channel.name if hasattr(message.channel, 'name') else None,
             is_mentioned=is_mentioned,
             has_image=has_image,
             has_link=has_link,
-            message_length=len(message.content),
+            message_length=len(content),
+            trigger_type=trigger_type,
         )
 
     async def _handle_agent_outcome(
@@ -465,183 +425,6 @@ class AIChatCog(commands.Cog):
 
         return True
     
-    async def _interrupt(self, message: discord.Message, *, conv_context=None):
-        """执行插话"""
-        guild_id = message.guild.id
-        channel_id = message.channel.id
-        context_key = (guild_id, channel_id)
-        state = self.joke_state[context_key]
-
-        _log = logging.getLogger("ai_chat")
-        _log.debug("[INTERRUPT] 准备插话 in guild %s, channel %s", guild_id, channel_id)
-
-        now = time.time()
-        last_reply = self.last_reply_times.get(context_key, 0)
-        cooldown_remaining = self.REPLY_COOLDOWN_SECONDS - (now - last_reply)
-
-        if cooldown_remaining > 0:
-            _log.debug("[COOLDOWN] 回复冷却中 (剩余 %.1fs)", cooldown_remaining)
-            return
-
-        if state['bot_focus_count'] >= 3:
-            _log.debug("[COOLDOWN] bot_focus_count=%d >= 3，选择沉默", state['bot_focus_count'])
-            state['bot_focus_count'] = 0
-            return
-
-        if state['cooldown'] > 0:
-            _log.debug("[COOLDOWN] 玩梗冷却中 (剩余 %d 次)，选择沉默", state['cooldown'])
-            state['cooldown'] -= 1
-            return
-
-        thinking_time = random.uniform(2.0, 5.0)
-        _log.debug("[THINKING] 思考 %.1fs...", thinking_time)
-        await asyncio.sleep(thinking_time)
-
-        # Re-use context already built by on_message if available
-        if conv_context is None:
-            recent = self.recent_messages.get(context_key, [])
-            mood_state = mood_manager.get_mood_state(guild_id)
-            bot_state = BotState(
-                mood=mood_state.current_mood.value,
-                bot_focus_count=state['bot_focus_count'],
-                last_reply_time=state['last_reply_time'],
-                cooldown_count=state['cooldown'],
-                recent_joke=state['recent_joke']
-            )
-            conv_context = self.context_builder.build_from_message_data(
-                message_data=recent[-10:],
-                bot_state=bot_state,
-                bot_user_id=self.bot.user.id,
-                guild_name=message.guild.name if message.guild else None,
-                channel_name=message.channel.name if hasattr(message.channel, 'name') else None
-            )
-        else:
-            mood_state = mood_manager.get_mood_state(guild_id)
-
-        # Check if current message has image
-        has_image = any(
-            att.content_type and att.content_type.startswith('image/')
-            for att in message.attachments
-        )
-        
-        # Select reply style using Reply Generator
-        reply_style = self.reply_generator.select_style(
-            context=conv_context,
-            bot_mood=mood_state.current_mood,
-            message_has_image=has_image,
-            message_length=len(message.content)
-        )
-        
-        _log.debug("[STYLE] 选择回复风格: %s", reply_style.value)
-
-        await self._enrich_context_for_message(message, conv_context)
-
-        prompt = self.reply_generator.generate_prompt(
-            context=conv_context,
-            style=reply_style,
-            bot_mood=mood_state.current_mood,
-            has_image=has_image
-        )
-
-        prompt = await self._append_image_descriptions(prompt, message)
-
-        session = await self.sessions.get_session_async(guild_id)
-
-        async with message.channel.typing():
-            reply = await self.engine.generate_reply(prompt, session=session)
-        await self.sessions.save_session_async(guild_id, session)
-
-        reply = self._post_process_reply(reply)
-
-        if self._is_joke(reply):
-            state['recent_joke'] = True
-            state['cooldown'] = random.randint(2, 3)
-            _log.debug("[COOLDOWN] 检测到玩梗，触发冷却 %d 次", state['cooldown'])
-
-        state['last_reply_time'] = time.time()
-        self.last_reply_times[context_key] = time.time()
-
-        mood_manager.apply_bot_reply_cost(guild_id)
-
-        await message.channel.send(reply)
-        _log.info("[INTERRUPT] 已插话 (%s): %s", reply_style.value, reply)
-
-    async def _search_and_reply(
-        self,
-        message: discord.Message,
-        query: str,
-        conv_context,
-    ) -> None:
-        """Run a temporary search and reply without writing knowledge."""
-        if not self.search_tool_service:
-            await self._interrupt(message, conv_context=conv_context)
-            return
-
-        guild_id = message.guild.id
-        channel_id = message.channel.id
-        context_key = (guild_id, channel_id)
-        now = time.time()
-        if now - self.last_reply_times.get(context_key, 0) < self.REPLY_COOLDOWN_SECONDS:
-            return
-
-        async with message.channel.typing():
-            result = await self.search_tool_service.search_for_reply(query, guild_id)
-
-            if not result.ok:
-                reply = "我刚查了下，没找到靠谱来源（"
-            else:
-                conv_context.knowledge_snippets = [
-                    *(conv_context.knowledge_snippets or []),
-                    result.format_for_prompt(),
-                ]
-                prompt = self.reply_generator.generate_prompt(
-                    context=conv_context,
-                    style=ReplyStyle.ENGAGED,
-                    bot_mood=mood_manager.get_mood_state(guild_id).current_mood,
-                    has_image=False,
-                )
-                session = await self.sessions.get_session_async(guild_id)
-                reply = await self.engine.generate_reply(prompt, session=session)
-                await self.sessions.save_session_async(guild_id, session)
-                reply = self._post_process_reply(reply)
-
-        self.last_reply_times[context_key] = time.time()
-        if context_key in self.joke_state:
-            self.joke_state[context_key]['last_reply_time'] = self.last_reply_times[context_key]
-        mood_manager.apply_bot_reply_cost(guild_id)
-        await message.channel.send(reply)
-    
-    async def _react_to_message(self, message: discord.Message):
-        """执行反应（添加emoji）"""
-        guild_id = message.guild.id
-        _log = logging.getLogger("ai_chat")
-
-        has_image = len(message.attachments) > 0 and any(
-            att.content_type and att.content_type.startswith('image/')
-            for att in message.attachments
-        )
-        has_link = 'http://' in message.content or 'https://' in message.content
-        is_question = '?' in message.content or '？' in message.content
-
-        mood_state = mood_manager.get_mood_state(guild_id)
-        sentiment = mood_manager.analyze_message_sentiment(message.content)
-
-        reaction_choice = self.reaction_selector.select_reaction(
-            message_content=message.content,
-            sentiment=sentiment,
-            has_image=has_image,
-            has_link=has_link,
-            bot_mood=mood_state.current_mood,
-            is_question=is_question
-        )
-
-        try:
-            await message.add_reaction(reaction_choice.emoji)
-            _log.debug("[REACT] 添加反应: %s - %s", reaction_choice.emoji, reaction_choice.reasoning)
-            mood_manager.apply_bot_reply_cost(guild_id, cost=1.0)
-        except discord.errors.HTTPException as e:
-            _log.warning("[REACT] 无法添加反应: %s", e)
-    
     async def _handle_mention(self, message: discord.Message):
         """处理 @ bot 的情况"""
         guild_id = message.guild.id
@@ -706,81 +489,20 @@ class AIChatCog(commands.Cog):
             cooldown_count=state['cooldown'],
             recent_joke=state['recent_joke']
         )
-        conv_context = self.context_builder.build_from_message_data(
-            message_data=recent[-10:],
+
+        outcome = await self.agent_runtime.handle_message(
+            self._agent_input_from_message(
+                message,
+                is_mentioned=True,
+                content_override=content,
+                trigger_type="mention",
+            ),
+            recent_messages=recent,
             bot_state=bot_state,
-            bot_user_id=self.bot.user.id,
-            guild_name=message.guild.name if message.guild else None,
-            channel_name=message.channel.name if hasattr(message.channel, 'name') else None
+            typing_fn=message.channel.typing,
         )
-        await self._enrich_context_for_message(message, conv_context)
+        await self._handle_agent_outcome(message, outcome, context_key)
 
-        if (
-            self.services
-            and self.services.config.search_action_enabled
-            and self.search_tool_service
-            and self.brain_planner._should_search(content)
-        ):
-            await self._search_and_reply(message, content, conv_context)
-            return
-
-        memory_context = ""
-        if conv_context.memory_snippets:
-            memory_context = "\n\n相关记忆：\n" + "\n".join(
-                f"- {item}" for item in conv_context.memory_snippets[:3]
-            )
-
-        prompt = (
-            f"有人 @ 你说：{content}"
-            f"{memory_context}\n\n"
-            "（像普通群友一样直接回应，15字内。不要装高冷或装没看见，要直接回应内容。"
-            "如果用了记忆，要自然地说，不要像在读档案。）"
-        )
-
-        prompt = await self._append_image_descriptions(prompt, message)
-
-        session = await self.sessions.get_session_async(guild_id)
-
-        async with message.channel.typing():
-            reply = await self.engine.generate_reply(prompt, session=session)
-        await self.sessions.save_session_async(guild_id, session)
-
-        reply = self._post_process_reply(reply)
-
-        if self._is_joke(reply):
-            state['recent_joke'] = True
-            state['cooldown'] = random.randint(2, 3)
-            _log.debug("[COOLDOWN] @ 回复中检测到玩梗，触发冷却 %d 次", state['cooldown'])
-
-        state['last_reply_time'] = time.time()
-
-        await message.channel.send(reply)
-        _log.info("[INTERRUPT] 回复 mention: %s", reply)
-
-    async def _enrich_context_for_message(self, message: discord.Message, conv_context) -> None:
-        guild_id = message.guild.id if message.guild else None
-        channel_id = message.channel.id if message.channel else None
-
-        if (
-            self.services
-            and self.services.config.active_memory_recall
-            and self.memory_recall_service
-            and guild_id is not None
-        ):
-            conv_context.memory_snippets = await self.memory_recall_service.retrieve(
-                query=message.content,
-                user_id=message.author.id,
-                guild_id=guild_id,
-                channel_id=channel_id,
-                limit=self.services.config.memory_recall_limit,
-            )
-
-        if guild_id is not None:
-            conv_context.knowledge_snippets = await self._get_relevant_knowledge_for_context(
-                message.content,
-                guild_id,
-            )
-    
     async def _enrich_record_with_image_desc(
         self, message: discord.Message, context_key: tuple[int, int]
     ) -> None:
@@ -811,71 +533,6 @@ class AIChatCog(commands.Cog):
                 _log.debug("[vision] stored description in context: %s", combined)
                 break
 
-    async def _append_image_descriptions(self, prompt: str, message: discord.Message) -> str:
-        """把图片描述追加到 prompt 末尾。优先复用已缓存的描述，避免重复调 API。"""
-        _log = logging.getLogger("ai_chat")
-        if not self.image_describer or not self.image_describer.is_available:
-            return prompt
-
-        # 优先从 recent_messages 缓存里取（_enrich_record_with_image_desc 已经存过了）
-        if message.guild:
-            context_key = (message.guild.id, message.channel.id)
-            for record in self.recent_messages.get(context_key, []):
-                if record[5].id == message.id:
-                    content = record[2]
-                    start = content.find("[图：")
-                    if start != -1:
-                        end = content.find("]", start)
-                        if end != -1:
-                            cached = content[start + 3 : end]
-                            prompt += f"\n\n[图片内容：{cached}]"
-                            _log.debug("[vision] using cached description: %s", cached)
-                            return prompt
-                    break
-
-        # 缓存未命中时（如 @mention 路径），直接描述
-        image_atts = [
-            att for att in message.attachments
-            if (att.content_type and att.content_type.startswith("image/"))
-            or (att.filename or "").lower().endswith((".jpg", ".jpeg", ".png", ".gif", ".webp"))
-        ]
-        _log.debug("[vision] %d image attachment(s) to describe (no cache)", len(image_atts))
-        descs = []
-        for att in image_atts:
-            desc = await self.image_describer.describe(att.url)
-            if desc:
-                descs.append(desc)
-        if descs:
-            prompt += f"\n\n[图片内容：{'；'.join(descs)}]"
-            _log.debug("[vision] injected fresh description: %s", descs)
-        return prompt
-
-    async def _get_relevant_knowledge_for_context(self, message_content: str, guild_id: int) -> List[str]:
-        """检索 Knowledge v2 相关知识用于决策和回复 context。
-        
-        Args:
-            message_content: 消息内容
-            guild_id: 服务器 ID
-            
-        Returns:
-            知识字符串列表
-        """
-        if not self.knowledge_service:
-            return []
-        
-        try:
-            snippets = await self.knowledge_service.retrieve(
-                message_content,
-                guild_id,
-                limit=3,
-            )
-            return [snippet.format_for_prompt() for snippet in snippets]
-            
-        except Exception as e:
-            logger = logging.getLogger("ai_chat")
-            logger.error(f"Error getting relevant knowledge for context: {e}")
-            return []
-    
     def _post_process_reply(self, text: str) -> str:
         """后处理回复：去除问号、限制长度、添加口癖"""
         # 去除首尾空白和引号
