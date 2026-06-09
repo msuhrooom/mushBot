@@ -441,16 +441,19 @@ class AIChatCog(commands.Cog):
                 )
             )
     
+    def _strip_bot_mention(self, content: str) -> str:
+        """去掉消息里对菇菇自己的 @（<@id> / <@!id>），首尾留白也一并清掉。"""
+        for token in (f"<@{self.bot.user.id}>", f"<@!{self.bot.user.id}>"):
+            content = content.replace(token, "")
+        return content.strip()
+
     async def _maybe_schedule_followup(self, message: discord.Message):
         """后台检测消息里是否有值得回访的将来计划，命中则排程一条回访。
 
         先剥掉对菇菇自己的 @（否则会被精度护栏误判成"对别人说的"），再交给
         FollowupService 做纯规则检测。失败只记日志，绝不影响主消息流程。
         """
-        content = message.content
-        for token in (f"<@{self.bot.user.id}>", f"<@!{self.bot.user.id}>"):
-            content = content.replace(token, "")
-        content = content.strip()
+        content = self._strip_bot_mention(message.content)
         if not content:
             return
 
@@ -578,7 +581,7 @@ class AIChatCog(commands.Cog):
             self.recent_mentions[context_key][user_id] = []
         
         # 检查是否为纯@（去除@后内容为空）
-        content = message.content.replace(f'<@{self.bot.user.id}>', '').replace(f'<@!{self.bot.user.id}>', '').strip()
+        content = self._strip_bot_mention(message.content)
         is_empty = len(content) == 0
         
         # 记录这次 mention
