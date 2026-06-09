@@ -10,6 +10,7 @@ from config import Config
 from services.ai_engine import AIEngine
 from services.llm_client import LLMClient
 from services.chronicle_service import ChronicleRepository, ChronicleService
+from services.followup_service import FollowupRepository, FollowupService
 from services.lore_service import LoreService
 from services.memory_recall import MemoryRecallService
 from services.memory_manager import get_memory_manager, MemoryManager
@@ -68,6 +69,7 @@ class AppServices:
     knowledge_candidate_service: KnowledgeCandidateService
     lore_service: LoreService
     chronicle_service: ChronicleService
+    followup_service: FollowupService
     image_describer: Optional[ImageDescriber]
     search_tool_service: SearchToolService
     agent_trace_reader: AgentTraceReader
@@ -83,6 +85,7 @@ class AppServices:
         await self.knowledge_entries.setup_indexes()
         await self.knowledge_candidates.setup_indexes()
         await self.chronicle_service.repository.setup_indexes()
+        await self.followup_service.repository.setup_indexes()
 
 
 def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
@@ -136,6 +139,14 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
     chronicle_service = ChronicleService(
         repository=chronicle_repository,
         llm_client=llm_client,
+    )
+    followup_repository = FollowupRepository(mongo)
+    followup_service = FollowupService(
+        repository=followup_repository,
+        local_utc_offset=cfg.followup_local_utc_offset,
+        llm_client=llm_client,
+        max_per_user_per_day=cfg.followup_max_per_user_per_day,
+        voice_rendering=cfg.followup_voice_rendering,
     )
     search_tool_service = SearchToolService(
         searcher_factory,
@@ -199,6 +210,7 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         knowledge_candidate_service=knowledge_candidate_service,
         lore_service=lore_service,
         chronicle_service=chronicle_service,
+        followup_service=followup_service,
         image_describer=image_describer,
         search_tool_service=search_tool_service,
         agent_trace_reader=agent_trace_reader,

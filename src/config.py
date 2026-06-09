@@ -38,6 +38,10 @@ class Config:
     lore_min_repeat_count: int = 3
     lore_min_users: int = 2          # 至少有多少个不同用户使用过，才进入 lore 候选
     lore_repeat_window_messages: int = 200
+    followup_enabled: bool = True    # 是否从聊天里检测"将来要回访的事"并排程
+    followup_local_utc_offset: int = 8   # 群成员本地时区相对 UTC 的小时偏移（用于"明天下午"等语义）
+    followup_max_per_user_per_day: int = 3   # 每人每天最多排几条回访（防刷屏）
+    followup_voice_rendering: bool = True    # 触发时是否用 LLM 把回访语过一遍菇菇当下语气
 
 
 def load_config() -> Config:
@@ -134,6 +138,26 @@ def load_config() -> Config:
         lore_repeat_window_messages = int(os.getenv("LORE_REPEAT_WINDOW_MESSAGES", "200"))
     except ValueError:
         lore_repeat_window_messages = 200
+    followup_enabled = os.getenv("FOLLOWUP_ENABLED", "true").lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    try:
+        followup_local_utc_offset = int(os.getenv("FOLLOWUP_LOCAL_UTC_OFFSET", "8"))
+    except ValueError:
+        followup_local_utc_offset = 8
+    try:
+        followup_max_per_user_per_day = int(os.getenv("FOLLOWUP_MAX_PER_USER_PER_DAY", "3"))
+    except ValueError:
+        followup_max_per_user_per_day = 3
+    followup_voice_rendering = os.getenv("FOLLOWUP_VOICE_RENDERING", "true").lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
 
     return Config(
         token=token,
@@ -160,4 +184,8 @@ def load_config() -> Config:
         lore_min_repeat_count=max(1, lore_min_repeat_count),
         lore_min_users=max(1, lore_min_users),
         lore_repeat_window_messages=max(1, lore_repeat_window_messages),
+        followup_enabled=followup_enabled,
+        followup_local_utc_offset=followup_local_utc_offset,
+        followup_max_per_user_per_day=max(0, followup_max_per_user_per_day),
+        followup_voice_rendering=followup_voice_rendering,
     )

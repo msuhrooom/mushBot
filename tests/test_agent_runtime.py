@@ -731,6 +731,53 @@ def test_ai_chat_cog_softens_rejecting_replies():
     assert cog._soften_rejecting_reply("笑死，算你会吃") == "笑死，算你会吃"
 
 
+def _gate_cog():
+    bot = SimpleNamespace(user=SimpleNamespace(id=999, mention="<@999>"))
+    return AIChatCog(
+        bot, SimpleNamespace(data_dir="data"),
+        services=fake_services(FakeRuntimeForCog(AgentOutcome.no_reply())),
+    )
+
+
+def test_claim_reply_dedups_same_message():
+    """同一条消息只能被回应一次（防一条消息回好几遍）。"""
+    cog = _gate_cog()
+    cog.REPLY_COOLDOWN_SECONDS = 0
+    ck = (1, 2)
+    assert cog._claim_reply(100, ck) is True
+    assert cog._claim_reply(100, ck) is False   # 同消息第二次 → 挡
+    assert cog._claim_reply(101, ck) is True    # 不同消息 → 放行
+
+
+def test_claim_reply_channel_cooldown():
+    """冷却内不同消息也不再发；mention 豁免检查但仍占位。"""
+    cog = _gate_cog()
+    cog.REPLY_COOLDOWN_SECONDS = 999
+    ck = (1, 2)
+    assert cog._claim_reply(100, ck) is True     # 占位 + 设冷却
+    assert cog._claim_reply(101, ck) is False    # 不同消息但在冷却内 → 挡
+    assert cog._claim_reply(102, ck, check_cooldown=False) is True  # mention 豁免
+
+
+def test_claim_reply_react_does_not_lock_cooldown():
+    """表情反应只占该消息、不锁频道冷却，后续文字回复不受影响。"""
+    cog = _gate_cog()
+    cog.REPLY_COOLDOWN_SECONDS = 999
+    ck = (1, 2)
+    assert cog._claim_reply(100, ck, check_cooldown=False, set_cooldown=False) is True
+    assert cog._claim_reply(101, ck) is True     # 没被冷却挡住
+
+
+def test_claim_reply_cache_is_bounded():
+    """已回应消息缓存有界，不会无限增长。"""
+    cog = _gate_cog()
+    cog.REPLY_COOLDOWN_SECONDS = 0
+    cog._RESPONDED_CACHE_MAX = 5
+    for i in range(50):
+        assert cog._claim_reply(i, (1, 2)) is True
+    assert len(cog._responded_message_ids) <= 5
+
+
 def main():
     asyncio.run(test_context_assembler_injects_memory_and_knowledge())
     asyncio.run(test_context_assembler_preserves_visual_context_when_stripping_mentions())

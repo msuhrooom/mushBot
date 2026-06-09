@@ -5,6 +5,8 @@ import time
 import random
 import asyncio
 import logging
+from collections import OrderedDict
+
 import discord
 from discord.ext import commands
 
@@ -48,6 +50,8 @@ class AIChatCog(commands.Cog):
         if self.agent_runtime:
             self.agent_runtime.post_process_reply = self._post_process_reply
         self.image_describer = services.image_describer if services else None
+        self.followup_service = getattr(services, "followup_service", None) if services else None
+        self.followup_enabled = getattr(cfg, "followup_enabled", False) and self.followup_service is not None
         
         # 最近消息追踪 ((guild_id, channel_id) -> list of (timestamp, user_id, content, has_image, has_link, message))
         self.recent_messages: dict[tuple[int, int], list] = {}
@@ -69,6 +73,11 @@ class AIChatCog(commands.Cog):
         # 新增：回复冷却系统 (15秒) - 按 channel 维度
         self.REPLY_COOLDOWN_SECONDS = 15
         self.last_reply_times: dict[tuple[int, int], float] = {}  # (guild_id, channel_id) -> timestamp
+
+        # 统一发送闸门：记录"已回应过的消息 id"，防止多条异步路径对同一条消息各发一遍。
+        # OrderedDict 当有界 LRU 用（够大覆盖并发窗口即可）。
+        self._responded_message_ids: "OrderedDict[int, None]" = OrderedDict()
+        self._RESPONDED_CACHE_MAX = 1000
         
         # 玩梗检测关键词
         self.JOKE_KEYWORDS = ['bug', '舞萌', '出勤', '菜']
@@ -109,6 +118,11 @@ class AIChatCog(commands.Cog):
         # 让后续消息处理（包括表情/emoji 触发的回复）也能看到相关 lore
         if self.knowledge_service:
             asyncio.create_task(self._enrich_record_with_lore(message, context_key))
+
+        # 后台检测"将来要回访的事"（待会去超市 / 明天考试…），命中则排程；
+        # 走旁路、不影响下面的回复决策，所以菇菇可以本条沉默但暗暗记下回访
+        if self.followup_enabled and self.followup_service:
+            asyncio.create_task(self._maybe_schedule_followup(message))
 
         # 检查是否 @ bot
         if self.bot.user in message.mentions:
@@ -177,11 +191,47 @@ class AIChatCog(commands.Cog):
             trigger_type=trigger_type,
         )
 
+    def _claim_reply(
+        self,
+        message_id: int,
+        context_key: tuple[int, int],
+        *,
+        check_cooldown: bool = True,
+        set_cooldown: bool = True,
+    ) -> bool:
+        """统一发送闸门：原子地决定"本次是否真的发送"。
+
+        同步、中间无 await，在单线程事件循环里天然原子——并发协程不会交错执行它，
+        所以"检查 + 占位"不会被打断，杜绝了"早检查晚设置"的竞态。
+
+        两层保证：
+          1. 每条消息最多被回应一次（防一条消息回好几遍）；
+          2. 同频道两次回复间隔 ≥ 冷却（防多条消息瞬间刷屏）。
+             mention 走 check_cooldown=False 豁免检查，但仍占位让别的路径让步。
+        返回 True 表示可以发；False 表示应放弃本次发送。
+        """
+        now = time.time()
+        # 第 1 层：这条消息已经有路径回应过了
+        if message_id in self._responded_message_ids:
+            return False
+        # 第 2 层：频道冷却
+        if check_cooldown and now - self.last_reply_times.get(context_key, 0.0) < self.REPLY_COOLDOWN_SECONDS:
+            return False
+        # 占位（同步生效，后到的并发回复立刻能看到）
+        self._responded_message_ids[message_id] = None
+        if len(self._responded_message_ids) > self._RESPONDED_CACHE_MAX:
+            self._responded_message_ids.popitem(last=False)  # 丢最旧的
+        if set_cooldown:
+            self.last_reply_times[context_key] = now
+        return True
+
     async def _handle_agent_outcome(
         self,
         message: discord.Message,
         outcome: AgentOutcome,
         context_key: tuple[int, int],
+        *,
+        is_mention: bool = False,
     ) -> None:
         _log = logging.getLogger("ai_chat")
         if outcome.decision:
@@ -202,6 +252,11 @@ class AIChatCog(commands.Cog):
         guild_id = message.guild.id
         state = self.joke_state[context_key]
         if outcome.kind == AgentOutcomeKind.REACT and outcome.reaction:
+            # 表情反应：只受"每条消息一次"约束，不占用文字冷却（表情很轻）
+            if not self._claim_reply(
+                message.id, context_key, check_cooldown=False, set_cooldown=False
+            ):
+                return
             try:
                 await message.add_reaction(outcome.reaction)
                 mood_manager.apply_bot_reply_cost(guild_id, cost=1.0)
@@ -210,12 +265,17 @@ class AIChatCog(commands.Cog):
             return
 
         if outcome.kind == AgentOutcomeKind.REPLY and outcome.reply_text:
+            # 闸门：生成可能耗时数秒，发送前才原子占位；被别的路径抢先就放弃，避免重复回复。
+            # mention 是直接被叫，豁免冷却检查，但仍占位让 ambient/ack 让步。
+            if not self._claim_reply(
+                message.id, context_key, check_cooldown=not is_mention
+            ):
+                _log.debug("[AGENT] reply suppressed (already responded / cooldown)")
+                return
             if self._is_joke(outcome.reply_text):
                 state['recent_joke'] = True
                 state['cooldown'] = random.randint(2, 3)
-            now = time.time()
-            state['last_reply_time'] = now
-            self.last_reply_times[context_key] = now
+            state['last_reply_time'] = time.time()
             mood_manager.apply_bot_reply_cost(guild_id)
             await message.channel.send(outcome.reply_text)
             return
@@ -381,6 +441,75 @@ class AIChatCog(commands.Cog):
                 )
             )
     
+    async def _maybe_schedule_followup(self, message: discord.Message):
+        """后台检测消息里是否有值得回访的将来计划，命中则排程一条回访。
+
+        先剥掉对菇菇自己的 @（否则会被精度护栏误判成"对别人说的"），再交给
+        FollowupService 做纯规则检测。失败只记日志，绝不影响主消息流程。
+        """
+        content = message.content
+        for token in (f"<@{self.bot.user.id}>", f"<@!{self.bot.user.id}>"):
+            content = content.replace(token, "")
+        content = content.strip()
+        if not content:
+            return
+
+        # Phase 4：先看这条是不是在汇报"之前提过的事已办完"，是就撤掉对应回访
+        try:
+            cancelled = await self.followup_service.note_report_back(
+                text=content,
+                guild_id=message.guild.id,
+                user_id=message.author.id,
+            )
+            if cancelled:
+                logging.getLogger("ai_chat").info(
+                    "[followup] %s reported back, cancelled %s",
+                    message.author.display_name, cancelled,
+                )
+        except Exception:
+            logging.getLogger("ai_chat").exception("[followup] note_report_back failed")
+
+        try:
+            result = await self.followup_service.detect_and_schedule(
+                text=content,
+                guild_id=message.guild.id,
+                channel_id=message.channel.id,
+                user_id=message.author.id,
+                user_name=message.author.display_name,
+            )
+        except Exception:
+            logging.getLogger("ai_chat").exception("[followup] detect_and_schedule failed")
+            return
+
+        if result.entry:
+            logging.getLogger("ai_chat").info(
+                "[followup] scheduled %s (%s) from %s, due %s",
+                result.entry.entry_id, result.entry.kind,
+                message.author.display_name, result.entry.due_at.isoformat(),
+            )
+
+        # 当场鼓励一句（"考试加油菇！"）：检测到值得鼓励的事时 LLM 才会给 ack
+        if result.immediate_ack:
+            await self._send_immediate_ack(message, result.immediate_ack)
+
+    async def _send_immediate_ack(self, message: discord.Message, ack: str) -> None:
+        """当场对触发回访的消息回一句鼓励。
+
+        被 @ 的消息交给 mention 处理器回（别和它抢）；其余情况走统一发送闸门，
+        闸门保证同一条消息不会既被 ack 又被插话各回一遍。
+        """
+        if self.bot.user in message.mentions:
+            return
+        context_key = (message.guild.id, message.channel.id)
+        if not self._claim_reply(message.id, context_key):
+            return
+        try:
+            await message.reply(ack, mention_author=False)
+        except discord.HTTPException as exc:
+            logging.getLogger("ai_chat").warning("[followup] ack send failed: %s", exc)
+            return
+        mood_manager.apply_bot_reply_cost(message.guild.id)
+
     def _init_channel_state(self, context_key: tuple[int, int]):
         """初始化频道状态"""
         if context_key not in self.joke_state:
@@ -473,6 +602,8 @@ class AIChatCog(commands.Cog):
 
         if is_empty and len(recent_empty_mentions) >= self.EMPTY_MENTION_THRESHOLD:
             await asyncio.sleep(delay)
+            if not self._claim_reply(message.id, context_key, check_cooldown=False):
+                return
             reply = random.choice(["何意味", "？？？", "？", "要干嘘", "这是何意味"])
             await message.channel.send(reply)
             _log.debug("[INTERRUPT] 连续纯@ 触发特殊反应: %s", reply)
@@ -507,7 +638,7 @@ class AIChatCog(commands.Cog):
             bot_state=bot_state,
             typing_fn=message.channel.typing,
         )
-        await self._handle_agent_outcome(message, outcome, context_key)
+        await self._handle_agent_outcome(message, outcome, context_key, is_mention=True)
 
     async def _enrich_record_with_image_desc(
         self, message: discord.Message, context_key: tuple[int, int]
