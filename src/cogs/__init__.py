@@ -15,6 +15,7 @@ from .knowledge_admin import KnowledgeAdminCog
 from .agent_debug import AgentDebugCog
 from .chronicle import ChronicleCog
 from .followup import FollowupCog
+from .heartbeat import HeartbeatCog
 from .lore import LoreCog
 
 async def register_cogs(bot: commands.Bot, cfg: Config, services: AppServices | None = None) -> None:
@@ -51,6 +52,11 @@ def _build_cogs(
         ),
         *(
             [FollowupCog(bot, cfg, services)]
+            if services is not None
+            else []
+        ),
+        *(
+            [HeartbeatCog(bot, cfg, services)]
             if services is not None
             else []
         ),

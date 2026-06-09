@@ -11,6 +11,7 @@ from services.ai_engine import AIEngine
 from services.llm_client import LLMClient
 from services.chronicle_service import ChronicleRepository, ChronicleService
 from services.followup_service import FollowupRepository, FollowupService
+from services.heartbeat_service import HeartbeatService
 from services.lore_service import LoreService
 from services.memory_recall import MemoryRecallService
 from services.memory_manager import get_memory_manager, MemoryManager
@@ -70,6 +71,7 @@ class AppServices:
     lore_service: LoreService
     chronicle_service: ChronicleService
     followup_service: FollowupService
+    heartbeat_service: HeartbeatService
     image_describer: Optional[ImageDescriber]
     search_tool_service: SearchToolService
     agent_trace_reader: AgentTraceReader
@@ -149,6 +151,13 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         min_gap_minutes=cfg.followup_min_gap_minutes,
         voice_rendering=cfg.followup_voice_rendering,
     )
+    heartbeat_service = HeartbeatService(
+        llm_client=llm_client,
+        local_utc_offset=cfg.followup_local_utc_offset,
+        lull_minutes=cfg.heartbeat_lull_minutes,
+        active_within_hours=cfg.heartbeat_active_within_hours,
+        self_quiet_hours=cfg.heartbeat_self_quiet_hours,
+    )
     search_tool_service = SearchToolService(
         searcher_factory,
         cache_seconds=cfg.search_action_cache_seconds,
@@ -212,6 +221,7 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         lore_service=lore_service,
         chronicle_service=chronicle_service,
         followup_service=followup_service,
+        heartbeat_service=heartbeat_service,
         image_describer=image_describer,
         search_tool_service=search_tool_service,
         agent_trace_reader=agent_trace_reader,

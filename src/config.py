@@ -44,6 +44,15 @@ class Config:
     followup_min_gap_minutes: int = 120      # 同一人两条回访的最小间隔（错开，避免连环 @）
     followup_voice_rendering: bool = True    # 触发时是否用 LLM 把回访语过一遍菇菇当下语气
     reply_cooldown_seconds: int = 45         # 同频道两次"插话"回复的最小间隔（@ 不受限），越大越少话
+    # 自发心跳（Phase 0：空转只打日志）
+    heartbeat_enabled: bool = True           # 是否开启自发心跳循环
+    heartbeat_dry_run: bool = True           # True=只打日志不真发（Phase 0）
+    heartbeat_interval_minutes: int = 20     # 每隔多久扫一遍
+    heartbeat_lull_minutes: int = 60         # 安静超过这么久才算"冷场"候选
+    heartbeat_active_within_hours: int = 12  # 最后人类消息须在这么久内（否则是鬼城，不救）
+    heartbeat_self_quiet_hours: int = 2      # 菇菇这么久内说过话就不主动
+    heartbeat_eval_cooldown_minutes: int = 60  # 同频道两次 LLM 决策的最小间隔（控成本）
+    heartbeat_max_per_channel_per_day: int = 1  # 每频道每天最多主动开口几次
 
 
 def load_config() -> Config:
@@ -169,6 +178,24 @@ def load_config() -> Config:
     except ValueError:
         reply_cooldown_seconds = 45
 
+    def _flag(name: str, default: str = "true") -> bool:
+        return os.getenv(name, default).lower() in {"1", "true", "yes", "on"}
+
+    def _int(name: str, default: int) -> int:
+        try:
+            return int(os.getenv(name, str(default)))
+        except ValueError:
+            return default
+
+    heartbeat_enabled = _flag("HEARTBEAT_ENABLED", "true")
+    heartbeat_dry_run = _flag("HEARTBEAT_DRY_RUN", "true")
+    heartbeat_interval_minutes = _int("HEARTBEAT_INTERVAL_MINUTES", 20)
+    heartbeat_lull_minutes = _int("HEARTBEAT_LULL_MINUTES", 60)
+    heartbeat_active_within_hours = _int("HEARTBEAT_ACTIVE_WITHIN_HOURS", 12)
+    heartbeat_self_quiet_hours = _int("HEARTBEAT_SELF_QUIET_HOURS", 2)
+    heartbeat_eval_cooldown_minutes = _int("HEARTBEAT_EVAL_COOLDOWN_MINUTES", 60)
+    heartbeat_max_per_channel_per_day = _int("HEARTBEAT_MAX_PER_CHANNEL_PER_DAY", 1)
+
     return Config(
         token=token,
         prefix=prefix,
@@ -200,4 +227,12 @@ def load_config() -> Config:
         followup_min_gap_minutes=max(0, followup_min_gap_minutes),
         followup_voice_rendering=followup_voice_rendering,
         reply_cooldown_seconds=max(0, reply_cooldown_seconds),
+        heartbeat_enabled=heartbeat_enabled,
+        heartbeat_dry_run=heartbeat_dry_run,
+        heartbeat_interval_minutes=max(1, heartbeat_interval_minutes),
+        heartbeat_lull_minutes=max(1, heartbeat_lull_minutes),
+        heartbeat_active_within_hours=max(1, heartbeat_active_within_hours),
+        heartbeat_self_quiet_hours=max(0, heartbeat_self_quiet_hours),
+        heartbeat_eval_cooldown_minutes=max(0, heartbeat_eval_cooldown_minutes),
+        heartbeat_max_per_channel_per_day=max(1, heartbeat_max_per_channel_per_day),
     )
