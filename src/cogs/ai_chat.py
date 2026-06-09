@@ -1,5 +1,6 @@
 """AI chat commands with interrupt functionality."""
 
+import re
 import time
 import random
 import asyncio
@@ -103,6 +104,11 @@ class AIChatCog(commands.Cog):
         # 立刻描述图片并存入记录，让 planner 和后续对话都能看到图片内容
         if message.attachments and self.image_describer and self.image_describer.is_available:
             await self._enrich_record_with_image_desc(message, context_key)
+
+        # 后台查找消息中涉及的本群 lore 词条，把简短注释嵌入记录
+        # 让后续消息处理（包括表情/emoji 触发的回复）也能看到相关 lore
+        if self.knowledge_service:
+            asyncio.create_task(self._enrich_record_with_lore(message, context_key))
 
         # 检查是否 @ bot
         if self.bot.user in message.mentions:
@@ -531,6 +537,46 @@ class AIChatCog(commands.Cog):
                 enriched = f"{content} [图：{combined}]".strip() if content else f"[图：{combined}]"
                 recent[i] = (ts, uid, enriched, has_img, has_lnk, msg)
                 _log.debug("[vision] stored description in context: %s", combined)
+                break
+
+    async def _enrich_record_with_lore(
+        self, message: discord.Message, context_key: tuple[int, int]
+    ) -> None:
+        """如果消息里提到本群 lore 词条，把简短注释嵌入 recent_messages，让后续对话可见。
+
+        类比图片描述的处理方式：把「柚子是xx群成员的昵称」这样的注释附在消息记录后面，
+        这样即使触发回复的是表情等非文字消息，聊天历史里也已经携带了 lore 解释。
+        """
+        if not self.knowledge_service:
+            return
+        # 只对含汉字（或至少2个非空格字符）的消息查询，纯表情/纯英文跳过
+        if not re.search(r'[一-鿿]{2,}', message.content):
+            return
+        guild_id = message.guild.id if message.guild else None
+        try:
+            snippets = await self.knowledge_service.retrieve(message.content, guild_id, limit=5)
+        except Exception:
+            return
+        lore_hits = [s for s in snippets if s.category.lower() == "lore"]
+        if not lore_hits:
+            return
+        # 构建简短注释，例如：（柚子是xxx群成员昵称；蘑菇是xxx）
+        parts = []
+        for s in lore_hits[:2]:
+            keyword = s.title.removesuffix(f" ({s.category})")
+            preview = s.content[:60].rstrip("，。！, ")
+            parts.append(f"{keyword}是{preview}")
+        annotation = "（" + "；".join(parts) + "）"
+        # 嵌入 recent_messages 对应记录
+        recent = self.recent_messages.get(context_key, [])
+        for i, record in enumerate(recent):
+            if record[5].id == message.id:
+                ts, uid, content, has_img, has_lnk, msg = record
+                enriched = f"{content} {annotation}".strip()
+                recent[i] = (ts, uid, enriched, has_img, has_lnk, msg)
+                logging.getLogger("ai_chat").debug(
+                    "[lore] annotated message → %s", annotation
+                )
                 break
 
     def _post_process_reply(self, text: str) -> str:
