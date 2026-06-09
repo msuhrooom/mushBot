@@ -103,6 +103,9 @@ def test_fallback_planner_search_action():
     personal_followup = enabled._fallback_decide(context_for("你知道我吃了啥吗"))
     assert personal_followup.action == ActionType.REPLY
 
+    group_arrangement = enabled._fallback_decide(context_for("晚上我们挑个时间玩"))
+    assert group_arrangement.action != ActionType.SEARCH
+
     local_lore_question = enabled._fallback_decide(context_for("吃菇菇是什么"))
     assert local_lore_question.action == ActionType.REPLY
 

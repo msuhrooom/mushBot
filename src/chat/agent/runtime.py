@@ -729,7 +729,7 @@ class AgentRuntime:
 
         执行步骤：
             1. 调用 SearchToolService.search_for_reply，返回 SearchToolResult
-            2a. 若搜索失败 → 直接返回固定提示语
+            2a. 若搜索失败 → ambient 场景静默；mention 场景简短告知
             2b. 若搜索成功 → 将结果 format_for_prompt() 追加到 knowledge_snippets
                            → 以 ENGAGED 风格生成回复（话题性强，应该积极参与）
 
@@ -750,11 +750,15 @@ class AgentRuntime:
         )
 
         if not result.ok:
-            # 搜索失败（无结果或网络错误）：发一条简短说明，不假装什么都没发生
+            # 旁听触发的搜索失败不应暴露到群聊里；保留 trace 方便事后排查。
+            if not agent_input.is_mentioned:
+                return AgentOutcome.no_reply(decision), result
+
+            # 直接 @ 菇菇时用户在等待答案，可以简短说明找不到。
             return (
                 AgentOutcome(
                     kind=AgentOutcomeKind.REPLY,
-                    reply_text="我刚查了下，没找到靠谱来源（",
+                    reply_text="没找到靠谱来源（",
                     should_send=True,
                     decision=decision,
                 ),

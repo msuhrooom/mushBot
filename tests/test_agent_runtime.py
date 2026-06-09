@@ -349,8 +349,23 @@ async def test_runtime_reply_react_no_reply_and_search():
         recent_messages=recent_message(),
         bot_state=BotState(),
     )
-    assert failed.kind == AgentOutcomeKind.REPLY
-    assert "没找到靠谱来源" in failed.reply_text
+    assert failed.kind == AgentOutcomeKind.NO_REPLY
+    assert failed.should_send is False
+
+    mentioned_failed_runtime, _ = runtime_for(
+        PlannerDecision(ActionType.SEARCH, "search", tool_query="missing"),
+        search_tool=FakeSearchTool(ok=False),
+    )
+    mentioned_input = agent_input()
+    mentioned_input.is_mentioned = True
+    mentioned_input.trigger_type = "mention"
+    mentioned_failed = await mentioned_failed_runtime.handle_message(
+        mentioned_input,
+        recent_messages=recent_message(),
+        bot_state=BotState(),
+    )
+    assert mentioned_failed.kind == AgentOutcomeKind.REPLY
+    assert "没找到靠谱来源" in mentioned_failed.reply_text
 
 
 async def test_mention_reply_prompt_includes_current_image_description():
