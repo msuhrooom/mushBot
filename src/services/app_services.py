@@ -33,7 +33,14 @@ from services.repositories import (
     SessionRepository,
     UserPreferenceRepository,
 )
-from chat.agent import AgentContextAssembler, AgentRuntime, AgentTraceReader, AgentTraceRecorder
+from chat.agent import (
+    AgentBrain,
+    AgentContextAssembler,
+    AgentRuntime,
+    AgentTraceReader,
+    AgentTraceRecorder,
+    BrainShadowComparisonRecorder,
+)
 from chat.brain.planner import BrainPlanner
 from chat.context.context_builder import ContextBuilder
 from chat.knowledge.knowledge_searcher import KnowledgeSearcher
@@ -76,6 +83,8 @@ class AppServices:
     search_tool_service: SearchToolService
     agent_trace_reader: AgentTraceReader
     agent_trace_recorder: AgentTraceRecorder
+    shadow_brain: Optional[AgentBrain]
+    shadow_comparison_recorder: Optional[BrainShadowComparisonRecorder]
     agent_context_assembler: AgentContextAssembler
     agent_runtime: AgentRuntime
 
@@ -173,6 +182,16 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
     agent_trace_path = os.path.join(cfg.data_dir, "agent_traces.jsonl")
     agent_trace_reader = AgentTraceReader(agent_trace_path)
     agent_trace_recorder = AgentTraceRecorder(agent_trace_path)
+    shadow_brain = AgentBrain(llm_client, model=cfg.deepseek_model) if cfg.brain_shadow_enabled else None
+    shadow_comparison_path = (
+        cfg.brain_shadow_comparison_path
+        or os.path.join(cfg.data_dir, "brain_shadow_comparisons.md")
+    )
+    shadow_comparison_recorder = (
+        BrainShadowComparisonRecorder(shadow_comparison_path)
+        if cfg.brain_shadow_enabled
+        else None
+    )
     agent_runtime = AgentRuntime(
         context_assembler=agent_context_assembler,
         planner=brain_planner,
@@ -183,6 +202,8 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         mood_manager=mood_manager,
         search_tool_service=search_tool_service,
         trace_recorder=agent_trace_recorder,
+        shadow_brain=shadow_brain,
+        shadow_comparison_recorder=shadow_comparison_recorder,
         search_action_enabled=cfg.search_action_enabled,
         search_action_only_mentioned=cfg.search_action_only_mentioned,
     )
@@ -226,6 +247,8 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         search_tool_service=search_tool_service,
         agent_trace_reader=agent_trace_reader,
         agent_trace_recorder=agent_trace_recorder,
+        shadow_brain=shadow_brain,
+        shadow_comparison_recorder=shadow_comparison_recorder,
         agent_context_assembler=agent_context_assembler,
         agent_runtime=agent_runtime,
     )
