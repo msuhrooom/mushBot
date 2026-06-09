@@ -65,6 +65,7 @@ from services.ai_engine import AIEngine
 from services.memory_recall import MemoryRecallService
 from services.search_tool import SearchToolService
 from services.session_manager import SessionManager
+from services.chronicle_service import ChronicleService
 from services.knowledge_v2 import KnowledgeService
 
 logger = logging.getLogger("agent_runtime")
@@ -211,6 +212,7 @@ class AgentContext:
     conversation: ConversationContext
     memory_snippets: list[str] = field(default_factory=list)
     knowledge_snippets: list[str] = field(default_factory=list)
+    chronicle_snippets: list[str] = field(default_factory=list)
     active_memory_recall: bool = True
     knowledge_retrieval_enabled: bool = True
     context_errors: dict[str, str] = field(default_factory=dict)
@@ -262,6 +264,7 @@ class AgentContextAssembler:
     context_builder       - 将消息历史元组列表转换为 ConversationContext 的低层组件。
     memory_recall_service - 主动记忆召回服务；None 则跳过记忆检索。
     knowledge_service     - 知识库检索服务；None 则跳过知识检索。
+    chronicle_service     - 大事记检索服务；None 则跳过大事记检索。
     active_memory_recall  - 全局开关，对应 Config.active_memory_recall。
     memory_recall_limit   - 单次最多召回的记忆条数，对应 Config.memory_recall_limit。
     """
@@ -272,12 +275,14 @@ class AgentContextAssembler:
         *,
         memory_recall_service: Optional[MemoryRecallService] = None,
         knowledge_service: Optional[KnowledgeService] = None,
+        chronicle_service: Optional[ChronicleService] = None,
         active_memory_recall: bool = True,
         memory_recall_limit: int = 3,
     ) -> None:
         self.context_builder = context_builder
         self.memory_recall_service = memory_recall_service
         self.knowledge_service = knowledge_service
+        self.chronicle_service = chronicle_service
         self.active_memory_recall = active_memory_recall
         self.memory_recall_limit = memory_recall_limit
 
@@ -363,10 +368,26 @@ class AgentContextAssembler:
                 logger.warning("Knowledge retrieval failed: %s", exc)
                 context_errors["knowledge"] = str(exc)  # 同上，降级处理
 
+        # --- 步骤 5：大事记检索 ---
+        # 从 chronicle_events 集合检索与当前消息相关的历史事件（人名/关键词匹配）。
+        chronicle_snippets: list[str] = []
+        if self.chronicle_service:
+            try:
+                chronicle_snippets = await self.chronicle_service.retrieve(
+                    agent_input.content,
+                    agent_input.guild_id,
+                    limit=2,
+                )
+                conversation.chronicle_snippets = chronicle_snippets
+            except Exception as exc:
+                logger.warning("Chronicle retrieval failed: %s", exc)
+                context_errors["chronicle"] = str(exc)
+
         return AgentContext(
             conversation=conversation,
             memory_snippets=memory_snippets,
             knowledge_snippets=knowledge_snippets,
+            chronicle_snippets=chronicle_snippets,
             active_memory_recall=self.active_memory_recall,
             knowledge_retrieval_enabled=self.knowledge_service is not None,
             context_errors=context_errors,
