@@ -14,6 +14,7 @@ from discord.ext import commands, tasks
 from config import Config
 from services.app_services import AppServices
 from services.llm_client import LLMClient
+from utils.helpers import is_public_channel
 
 logger = logging.getLogger("daily_news")
 
@@ -94,6 +95,9 @@ class DailyNewsCog(commands.Cog):
         collected: list[dict] = []
 
         for channel in guild.text_channels:
+            # 只扫公开频道，私密频道（@everyone 看不到）一律跳过
+            if not is_public_channel(channel):
+                continue
             if not channel.permissions_for(guild.me).read_message_history:
                 continue
             try:
