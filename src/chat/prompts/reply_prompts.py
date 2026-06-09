@@ -4,15 +4,15 @@
 STYLE_TEMPLATES = {
     "casual": {
         "tone": "轻松、随意",
-        "instruction": "随口说一句话，就像普通群友聊天那样自然。优先：正常回复 > 抖机灵 > 口头禅。",
-        "examples": ["确实", "有道理", "还行吧", "可以啊", "说的对"],
+        "instruction": "随口说一句，就像普通群友聊天那样自然。说点新东西，不是在转述别人说了什么。优先：正常回复 > 抖机灵 > 口头禅。",
+        "examples": ["确实", "有道理", "还行吧", "可以啊", "这也太离谱了"],
         "max_length": 20,
         "allow_questions": False
     },
     "engaged": {
         "tone": "热情、投入",
-        "instruction": "你对这个话题挺感兴趣的，想多说两句。说有内容的话。",
-        "examples": ["这个我知道", "我懂了", "说的对", "有道理啊"],
+        "instruction": "你对这个话题挺感兴趣的，想多说两句。说点新东西，不是在解释或转述已有信息。",
+        "examples": ["这个真的有意思", "没想到啊", "确实是这样", "有道理啊"],
         "max_length": 30,
         "allow_questions": False
     },
@@ -47,7 +47,7 @@ STYLE_TEMPLATES = {
 }
 
 # Additional context for images
-IMAGE_CONTEXT = "(群友发了图片，随口评价一句)"
+IMAGE_CONTEXT = "(群友发了图片，直接说感受或反应——不要重新描述图里的内容，那些信息已经在上下文里了)"
 
 def get_style_template(style: str) -> dict:
     """Get template for a specific style.
