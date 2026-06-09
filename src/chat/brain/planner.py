@@ -611,6 +611,20 @@ class BrainPlanner:
         if any(marker in content for marker in subjective_markers) and not has_external_topic:
             return False
 
+        group_arrangement_markers = (
+            "我们", "咱们", "大家", "一起", "约", "挑个时间", "找个时间",
+            "定个时间", "改天", "晚上", "今晚", "明天", "待会", "有空", "空吗",
+        )
+        if (
+            has_schedule_topic
+            and not has_external_topic
+            and any(marker in content for marker in group_arrangement_markers)
+        ):
+            return False
+
+        if has_schedule_topic and not has_external_topic and not is_question:
+            return False
+
         return (has_external_topic or has_schedule_topic) and (
             has_fresh_context or is_question or has_schedule_topic
         )
