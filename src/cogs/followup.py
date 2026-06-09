@@ -192,9 +192,9 @@ class FollowupCog(commands.Cog):
     @commands.command(name="clearfollowups")
     @commands.has_permissions(administrator=True)
     async def clear_followups(self, ctx: commands.Context) -> None:
-        """清空本群所有待发回访（测试用，需管理员）。"""
+        """清空本群所有回访（含已发出的，测试复位用，需管理员）。"""
         if ctx.guild is None:
             await ctx.send("只能在服务器里用（")
             return
-        n = await self.followup_service.clear_pending(ctx.guild.id)
-        await ctx.send(f"🧹 已清空本群 {n} 条待发回访")
+        n = await self.followup_service.clear_all(ctx.guild.id)
+        await ctx.send(f"🧹 已清空本群全部回访（含已发出）共 {n} 条，每日上限计数已复位")

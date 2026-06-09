@@ -145,7 +145,8 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         repository=followup_repository,
         local_utc_offset=cfg.followup_local_utc_offset,
         llm_client=llm_client,
-        max_per_user_per_day=cfg.followup_max_per_user_per_day,
+        max_pending_per_user=cfg.followup_max_pending_per_user,
+        min_gap_minutes=cfg.followup_min_gap_minutes,
         voice_rendering=cfg.followup_voice_rendering,
     )
     search_tool_service = SearchToolService(
