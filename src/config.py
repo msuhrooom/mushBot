@@ -40,8 +40,10 @@ class Config:
     lore_repeat_window_messages: int = 200
     followup_enabled: bool = True    # 是否从聊天里检测"将来要回访的事"并排程
     followup_local_utc_offset: int = 8   # 群成员本地时区相对 UTC 的小时偏移（用于"明天下午"等语义）
-    followup_max_per_user_per_day: int = 3   # 每人每天最多排几条回访（防刷屏）
+    followup_max_pending_per_user: int = 5   # 每人最多同时有几条"待发"回访（防积压），<=0 不限
+    followup_min_gap_minutes: int = 120      # 同一人两条回访的最小间隔（错开，避免连环 @）
     followup_voice_rendering: bool = True    # 触发时是否用 LLM 把回访语过一遍菇菇当下语气
+    reply_cooldown_seconds: int = 45         # 同频道两次"插话"回复的最小间隔（@ 不受限），越大越少话
 
 
 def load_config() -> Config:
@@ -149,15 +151,23 @@ def load_config() -> Config:
     except ValueError:
         followup_local_utc_offset = 8
     try:
-        followup_max_per_user_per_day = int(os.getenv("FOLLOWUP_MAX_PER_USER_PER_DAY", "3"))
+        followup_max_pending_per_user = int(os.getenv("FOLLOWUP_MAX_PENDING_PER_USER", "5"))
     except ValueError:
-        followup_max_per_user_per_day = 3
+        followup_max_pending_per_user = 5
+    try:
+        followup_min_gap_minutes = int(os.getenv("FOLLOWUP_MIN_GAP_MINUTES", "120"))
+    except ValueError:
+        followup_min_gap_minutes = 120
     followup_voice_rendering = os.getenv("FOLLOWUP_VOICE_RENDERING", "true").lower() in {
         "1",
         "true",
         "yes",
         "on",
     }
+    try:
+        reply_cooldown_seconds = int(os.getenv("REPLY_COOLDOWN_SECONDS", "45"))
+    except ValueError:
+        reply_cooldown_seconds = 45
 
     return Config(
         token=token,
@@ -186,6 +196,8 @@ def load_config() -> Config:
         lore_repeat_window_messages=max(1, lore_repeat_window_messages),
         followup_enabled=followup_enabled,
         followup_local_utc_offset=followup_local_utc_offset,
-        followup_max_per_user_per_day=max(0, followup_max_per_user_per_day),
+        followup_max_pending_per_user=max(0, followup_max_pending_per_user),
+        followup_min_gap_minutes=max(0, followup_min_gap_minutes),
         followup_voice_rendering=followup_voice_rendering,
+        reply_cooldown_seconds=max(0, reply_cooldown_seconds),
     )

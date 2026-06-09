@@ -181,39 +181,39 @@ class _Category:
 
 def _exam_template(text: str) -> str:
     if "面试" in text:
-        return "今天面试怎么样呀菇？顺不顺利～"
+        return "今天面试顺利吗菇～"
     if "答辩" in text:
-        return "今天答辩过了吗菇？有没有被问倒呀～"
-    return "今天考得怎么样呀菇？题目难不难～"
+        return "今天答辩过了吗菇～"
+    return "今天考得怎么样呀菇～"
 
 
 def _appointment_template(text: str) -> str:
     if any(k in text for k in ("看牙", "拔牙", "牙")):
-        return "今天看牙还顺利吗菇？牙还疼不疼呀～"
+        return "今天看牙还顺利吗菇～"
     if "体检" in text:
-        return "今天体检还顺利吗菇？身体棒棒就好啦～"
-    return "今天去看医生还顺利吗菇？没什么大事就好～"
+        return "今天体检结果还好吗菇～"
+    return "今天看医生还顺利吗菇～"
 
 
 def _errand_template(text: str) -> str:
     if "快递" in text:
-        return "快递到啦菇？是啥好东西呀，给菇菇看看～"
+        return "快递是啥好东西呀菇～"
     if "二手" in text:
-        return "淘到什么好二手了吗菇？给菇菇看看～"
+        return "淘到什么好货了菇～"
     for place in ("超市", "商场", "菜市场", "菜场", "食堂", "便利店"):
         if place in text:
-            return f"{place}回来啦菇？买了点啥好吃的，有没有给菇菇带一个呀～"
-    return "刚说要出门办的事，淘到啥好东西了吗菇？给菇菇说说～"
+            return f"{place}买到啥好吃的了菇～"
+    return "出去办的事搞定了吗菇～"
 
 
 def _trip_template(text: str) -> str:
     if "出差" in text:
-        return "出差回来了吗菇？累不累呀，有没有给菇菇带特产～"
+        return "出差回来了吗菇～"
     if any(k in text for k in ("旅游", "旅行", "出去玩")):
-        return "出去玩得开不开心呀菇？有没有给菇菇带点特产呀～"
+        return "出去玩得开不开心呀菇～"
     if any(k in text for k in ("回老家", "回家")):
-        return "到家了吗菇？路上累不累呀～"
-    return "回来了吗菇？玩得开心吗，有没有给菇菇带点啥～"
+        return "到家了吗菇～"
+    return "玩得开心吗菇～"
 
 
 # 顺序很重要：先匹配更具体的类别（exam/appointment/trip），errand 最宽放最后
@@ -357,6 +357,14 @@ def _is_past_local(target: datetime, now_local: datetime, *, margin_minutes: int
     return target <= now_local + timedelta(minutes=margin_minutes)
 
 
+def _topic_fallback(text: str) -> str:
+    """LLM 没给 topic 时，从原话粗略抠一个标签（去掉时间词/常见虚词后取几字）。"""
+    cleaned = re.sub(r"[\s,，。.!！?？、…~～的了吗呀啊菇]", "", text)
+    for w in (*_FUTURE_CUES, "我", "咱", "俺", "要", "想", "去", "出去", "得", "出门"):
+        cleaned = cleaned.replace(w, "")
+    return cleaned[:12]
+
+
 def _target_local(now_local: datetime, day_offset: int, hour: int, minute: int) -> datetime:
     target = now_local.replace(hour=hour, minute=minute, second=0, microsecond=0) + timedelta(days=day_offset)
     if day_offset == 0 and _is_past_local(target, now_local, margin_minutes=5):
@@ -401,9 +409,10 @@ immediate_ack 留空只表示"不必特地鼓励"，不代表 has_followup=false
 {
   "has_followup": true 或 false,
   "kind": "exam|interview|errand|trip|appointment|task|event|other",
+  "topic": "这件事的简短标签（2-8字，如『收二手』『买菜』『考试』『迪士尼』），用来区分同类不同事",
   "delay_bucket": "in_2h|in_4h|tonight|tomorrow_noon|tomorrow_afternoon|tomorrow_evening|in_2d|in_3d|next_week",
   "immediate_ack": "想当场说的一句鼓励（如『考试加油菇！』）；不必鼓励就留空字符串（不影响 has_followup）",
-  "follow_up_text": "到时候菇菇要发的回访，要带好奇心问『收获/结果』，别干巴巴问『做完了吗』——取快递问『是啥好东西呀』、收二手问『淘到什么好货了菇』、去超市问『买了啥好吃的』、考试问『考得怎么样』；可爱口语，结尾常带『菇』或『～』"
+  "follow_up_text": "菇菇到时候要发的回访：**一句短话**（不超过15字、最多一个问号），像随口关心一句，绝不能拆成两个问句或两段、不要叠『有没有…』。带点好奇问收获即可，结尾常带『菇』或『～』。例：『二手淘到啥好货了菇～』『超市买到啥好吃的了菇～』『今天考得咋样菇～』『快递是啥好东西呀菇～』"
 }
 
 delay_bucket 选择原则：挑"这件事大概结束之后、问起来最自然"的时间点。
@@ -519,23 +528,6 @@ class FollowupRepository:
             if e.guild_id == guild_id and e.user_id == user_id and e.status == "pending"
         ][:limit]
 
-    async def count_active_for_user_since(
-        self, guild_id: int, user_id: int, since: datetime
-    ) -> int:
-        """某用户自 since 起新建的、仍有效（pending/fired）的回访数量（供每日上限）。"""
-        if self._enabled:
-            return await self.mongo.db.followups.count_documents({
-                "guild_id": str(guild_id),
-                "user_id": user_id,
-                "status": {"$in": ["pending", "fired"]},
-                "created_at": {"$gte": since},
-            })
-        return sum(
-            1 for e in self._memory
-            if e.guild_id == guild_id and e.user_id == user_id
-            and e.status in ("pending", "fired") and e.created_at >= since
-        )
-
     async def claim(self, entry_id: str) -> bool:
         """原子地把一条 pending 标记为 fired，领取成功返回 True。
 
@@ -583,22 +575,18 @@ class FollowupRepository:
                 return True
         return False
 
-    async def cancel_all_pending(self, guild_id: int) -> int:
-        """把某 guild 下所有 pending 回访标记为 cancelled，返回清掉的数量（测试用）。"""
-        terminal_expire = datetime.utcnow() + timedelta(days=TERMINAL_TTL_DAYS)
-        if self._enabled:
-            res = await self.mongo.db.followups.update_many(
-                {"guild_id": str(guild_id), "status": "pending"},
-                {"$set": {"status": "cancelled", "expire_at": terminal_expire}},
-            )
-            return res.modified_count
+    async def delete_all(self, guild_id: int) -> int:
+        """删除某 guild 下所有回访（pending/fired/cancelled 全清），返回删除数。
 
-        count = 0
-        for e in self._memory:
-            if e.guild_id == guild_id and e.status == "pending":
-                e.status = "cancelled"
-                count += 1
-        return count
+        用于测试复位：连已发出的 fired 一并删掉，每人每天上限计数也随之归零。
+        """
+        if self._enabled:
+            res = await self.mongo.db.followups.delete_many({"guild_id": str(guild_id)})
+            return res.deleted_count
+
+        before = len(self._memory)
+        self._memory = [e for e in self._memory if e.guild_id != guild_id]
+        return before - len(self._memory)
 
 
 # ---------------------------------------------------------------------------
@@ -620,13 +608,15 @@ class FollowupService:
         *,
         local_utc_offset: int = 8,
         llm_client: Optional["LLMClient"] = None,
-        max_per_user_per_day: int = 3,
+        max_pending_per_user: int = 5,
+        min_gap_minutes: int = 120,
         voice_rendering: bool = True,
     ) -> None:
         self.repository = repository
         self.local_utc_offset = local_utc_offset   # 群本地时区，用于"明天下午"等语义换算
         self.llm_client = llm_client               # 有则走 LLM 检测，无/失败则降级到规则
-        self.max_per_user_per_day = max_per_user_per_day  # 每人每天回访上限，<=0 表示不限
+        self.max_pending_per_user = max_pending_per_user  # 每人最多几条"待发"，<=0 不限
+        self.min_gap = timedelta(minutes=max(0, min_gap_minutes))  # 同人两条回访最小间隔
         self.voice_rendering = voice_rendering     # 触发时是否用 LLM 渲染菇菇腔
 
     async def schedule(
@@ -688,22 +678,22 @@ class FollowupService:
 
         dedup_key = f"{user_id}:{intent.dedup_token}"
         if await self.repository.has_pending_dedup(guild_id, dedup_key):
-            # 同人同类同天已排过 → 不重复排程，也不重复鼓励
+            # 同人同件事已排过 → 不重复排程，也不重复鼓励
             logger.debug("[followup] dedup hit for %s, skip", dedup_key)
             return FollowupResult(entry=None)
 
-        # 每人每天上限：超了就不再排程，但当场鼓励语仍可发（便宜且不烦人）。
-        # 窗口用真实墙钟（条目 created_at 也是 utcnow），与传入的 now 无关。
-        if self.max_per_user_per_day > 0:
-            since = datetime.utcnow() - timedelta(days=1)
-            active = await self.repository.count_active_for_user_since(
-                guild_id, user_id, since
-            )
-            if active >= self.max_per_user_per_day:
-                logger.info("[followup] per-user cap reached for %s, skip schedule", user_id)
-                return FollowupResult(entry=None, immediate_ack=intent.immediate_ack)
+        pending = await self.repository.list_pending_for_user(guild_id, user_id)
 
-        due_at = now + timedelta(seconds=intent.delay_seconds)
+        # 待发上限：欠着没问的太多就先不排（但当场鼓励仍可发，便宜又不烦人）
+        if 0 < self.max_pending_per_user <= len(pending):
+            logger.info(
+                "[followup] pending cap (%d) reached for %s, skip schedule",
+                self.max_pending_per_user, user_id,
+            )
+            return FollowupResult(entry=None, immediate_ack=intent.immediate_ack)
+
+        # 同人最小间隔：把触发时刻与该用户已有 pending 错开，避免连环 @
+        due_at = self._space_out(now + timedelta(seconds=intent.delay_seconds), pending)
         entry = await self.schedule(
             guild_id=guild_id,
             channel_id=channel_id,
@@ -769,11 +759,14 @@ class FollowupService:
         if has_second and not has_first:
             return None
 
-        # 4. 匹配类别
-        category = next(
-            (c for c in _CATEGORIES if any(kw in text for kw in c.keywords)),
-            None,
-        )
+        # 4. 匹配类别（同时记下命中的关键词作 topic，用于去重区分同类不同事）
+        category = None
+        topic = ""
+        for c in _CATEGORIES:
+            matched = next((kw for kw in c.keywords if kw in text), None)
+            if matched:
+                category, topic = c, matched
+                break
         if category is None:
             return None
 
@@ -782,6 +775,7 @@ class FollowupService:
             follow_up_text=category.template(text),
             due_local=self._resolve_due_local(text, now, category),
             now=now,
+            topic=topic,
         )
 
     def _resolve_due_local(
@@ -886,12 +880,14 @@ class FollowupService:
         kind = (data.get("kind") or "other").strip()[:20] or "other"
         bucket = (data.get("delay_bucket") or _DEFAULT_BUCKET).strip()
         immediate_ack = (data.get("immediate_ack") or "").strip() or None
+        topic = (data.get("topic") or "").strip() or _topic_fallback(text)
 
         return self._build_intent(
             kind=kind,
             follow_up_text=follow_up_text,
             due_local=self._bucket_to_due_local(bucket, now_local),
             now=now,
+            topic=topic,
             immediate_ack=immediate_ack,
         )
 
@@ -927,17 +923,42 @@ class FollowupService:
         follow_up_text: str,
         due_local: datetime,
         now: datetime,
+        topic: str = "",
         immediate_ack: Optional[str] = None,
     ) -> FollowupIntent:
-        """统一收尾：加随机偏移、算延迟、拼 dedup_token，产出 FollowupIntent。"""
+        """统一收尾：加随机偏移、算延迟、拼 dedup_token，产出 FollowupIntent。
+
+        dedup_token 形如 "errand:2026-06-09:收二手"——带 topic 是为了让同一天同类
+        但不同的事（买菜 vs 收二手）不会互相去重顶掉，只有真正同一件事才合并。
+        """
         due_local = self._apply_due_jitter(due_local)
+        topic = (topic or "").strip()[:16]
+        date = f"{due_local:%Y-%m-%d}"
+        dedup_token = f"{kind}:{date}:{topic}" if topic else f"{kind}:{date}"
         return FollowupIntent(
             kind=kind,
             delay_seconds=self._delay_seconds_from_due_local(due_local, now),
             follow_up_text=follow_up_text,
-            dedup_token=f"{kind}:{due_local:%Y-%m-%d}",
+            dedup_token=dedup_token,
             immediate_ack=immediate_ack,
         )
+
+    def _space_out(self, due_at: datetime, pending: list[FollowupEntry]) -> datetime:
+        """把 due_at 往后挪，确保与该用户已有 pending 回访都至少间隔 min_gap。
+
+        像真朋友一样错开关心，而不是同一时段连环 @。due_at 只会往后挪，因此必然收敛。
+        """
+        if self.min_gap.total_seconds() <= 0 or not pending:
+            return due_at
+        others = sorted(e.due_at for e in pending)
+        changed = True
+        while changed:
+            changed = False
+            for t in others:
+                if abs(due_at - t) < self.min_gap:
+                    due_at = t + self.min_gap
+                    changed = True
+        return due_at
 
     # ------------------------------------------------------------------
     # 触发时渲染菇菇腔（Phase 3）
@@ -959,7 +980,7 @@ class FollowupService:
                 f"群友之前提到：「{entry.trigger_text or base}」。\n"
                 f"现在你要主动关心一下，想表达的意思是：「{base}」。\n"
                 f"{mood_line}请用你自己的可爱口吻把这句话自然地说出来，"
-                "只输出一句话，不要加引号，结尾可带『菇』或『～』。"
+                "只输出一句短话（不超过15字、最多一个问号），不要加引号，结尾可带『菇』或『～』。"
             )
             text = await self.llm_client.chat(
                 [
@@ -1054,6 +1075,6 @@ class FollowupService:
     async def cancel(self, entry_id: str, *, guild_id: Optional[int] = None) -> bool:
         return await self.repository.cancel(entry_id, guild_id=guild_id)
 
-    async def clear_pending(self, guild_id: int) -> int:
-        """清空某 guild 下所有待发回访，返回数量（测试用）。"""
-        return await self.repository.cancel_all_pending(guild_id)
+    async def clear_all(self, guild_id: int) -> int:
+        """清空某 guild 下所有回访（含已发出的，用于测试复位、重置每日上限）。"""
+        return await self.repository.delete_all(guild_id)

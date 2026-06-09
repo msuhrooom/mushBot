@@ -136,20 +136,19 @@ async def test_detect_and_schedule_persists_and_dedups():
     assert len(pending) == 1
 
 
-async def test_clear_pending_only_affects_target_guild():
+async def test_clear_all_wipes_everything_and_resets_cap():
     svc = _svc()
-    await svc.detect_and_schedule(text="明天我要考试", guild_id=1, channel_id=10,
-                                  user_id=100, user_name="张三", now=DAYTIME)
-    await svc.detect_and_schedule(text="待会我要去超市", guild_id=1, channel_id=10,
-                                  user_id=100, user_name="张三", now=DAYTIME)
+    c1 = dict(guild_id=1, channel_id=10, user_id=100, user_name="张三")
+    fired = (await svc.detect_and_schedule(text="待会我要去超市", now=DAYTIME, **c1)).entry
+    await svc.repository.claim(fired.entry_id)                       # 制造一条 fired
+    await svc.detect_and_schedule(text="明天我要考试", now=DAYTIME, **c1)
     await svc.detect_and_schedule(text="明天我要考试", guild_id=2, channel_id=10,
                                   user_id=200, user_name="李四", now=DAYTIME)
-    assert len(await svc.list_pending(1)) == 2
 
-    n = await svc.clear_pending(1)
-    assert n == 2
-    assert await svc.list_pending(1) == []
-    assert len(await svc.list_pending(2)) == 1   # 别的 guild 不受影响
+    n = await svc.clear_all(1)
+    assert n == 2                                  # fired(超市) + pending(考试) 都清
+    assert await svc.list_pending(1) == []         # 待发清空 = pending 上限也复位
+    assert len(await svc.list_pending(2)) == 1     # 别的 guild 不受影响
 
 
 async def test_detect_and_schedule_returns_none_when_no_intent():
@@ -315,16 +314,27 @@ async def test_render_text_falls_back_on_llm_error():
     assert out == "基础文案"                       # 渲染失败不影响派发
 
 
-async def test_per_user_daily_cap():
+async def test_pending_cap_limits_outstanding():
     svc = FollowupService(FollowupRepository(None), local_utc_offset=8,
-                          max_per_user_per_day=2)
+                          max_pending_per_user=2)
     common = dict(guild_id=1, channel_id=10, user_id=100, user_name="张三", now=DAYTIME)
     r1 = await svc.detect_and_schedule(text="明天我要考试", **common)
     r2 = await svc.detect_and_schedule(text="待会我要去超市", **common)
     r3 = await svc.detect_and_schedule(text="我准备明天去医院看牙", **common)
     assert r1.entry is not None and r2.entry is not None
-    assert r3.entry is None                       # 第 3 条超过每日上限
+    assert r3.entry is None                       # 待发已达上限 2，第 3 条不排
     assert len(await svc.list_pending(1)) == 2
+
+
+async def test_min_gap_spaces_out_same_user():
+    svc = FollowupService(FollowupRepository(None), local_utc_offset=8,
+                          max_pending_per_user=10, min_gap_minutes=120)
+    c = dict(guild_id=1, channel_id=10, user_id=100, user_name="张三", now=DAYTIME)
+    e1 = (await svc.detect_and_schedule(text="待会我要去买菜", **c)).entry
+    e2 = (await svc.detect_and_schedule(text="待会我要去超市", **c)).entry   # 同人、时间相近
+    assert e1 is not None and e2 is not None
+    # 两条 due_at 被错开到至少间隔 2 小时
+    assert abs((e2.due_at - e1.due_at).total_seconds()) >= 120 * 60 - 1
 
 
 # ---------------------------------------------------------------------------

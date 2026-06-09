@@ -63,15 +63,13 @@ class AIChatCog(commands.Cog):
         self.joke_state: dict[tuple[int, int], dict] = {}  # {recent_joke: bool, cooldown: int, bot_focus_count: int, last_reply_time: float}
         
         # 配置
-        self.COOLDOWN = 20 
         self.RECENT_WINDOW_MINUTES = 5  # 最近消息窗口：5分钟
         self.MIN_MESSAGES_TO_CONSIDER = 2  # 最少需要2条人类消息
-        self.BASE_INTERRUPT_CHANCE = 0.20  # 基础插话概率：20%
         self.EMPTY_MENTION_THRESHOLD = 3  # 连续纯@达到这个次数触发特殊反应
         self.tics = ["（", "！"]
-        
-        # 新增：回复冷却系统 (15秒) - 按 channel 维度
-        self.REPLY_COOLDOWN_SECONDS = 15
+
+        # 插话回复冷却（按 channel 维度，@ 不受限）；可在 .env 用 REPLY_COOLDOWN_SECONDS 调
+        self.REPLY_COOLDOWN_SECONDS = getattr(cfg, "reply_cooldown_seconds", 45)
         self.last_reply_times: dict[tuple[int, int], float] = {}  # (guild_id, channel_id) -> timestamp
 
         # 统一发送闸门：记录"已回应过的消息 id"，防止多条异步路径对同一条消息各发一遍。
