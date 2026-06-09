@@ -23,8 +23,9 @@ from chat.agent import (
 from chat.brain.planner import ActionType, PlannerDecision
 from chat.context.context_builder import BotState, ContextBuilder
 from chat.mood.mood_manager import MoodManager
+from chat.mood.mood_manager import Mood
 from chat.reaction.reaction_selector import ReactionSelector
-from chat.reply.reply_generator import ReplyGenerator
+from chat.reply.reply_generator import ReplyGenerator, ReplyStyle
 
 
 ai_chat_spec = importlib.util.spec_from_file_location(
@@ -175,6 +176,14 @@ def agent_input(content="今天舞萌有活动吗") -> AgentInput:
     )
 
 
+def mention_input(content="就这个啊，你觉得这个怎么样") -> AgentInput:
+    item = agent_input(content)
+    item.is_mentioned = True
+    item.trigger_type = "mention"
+    item.has_image = True
+    return item
+
+
 def recent_message(content="今天舞萌有活动吗"):
     msg_obj = SimpleNamespace(
         author=SimpleNamespace(display_name="Alice"),
@@ -240,6 +249,22 @@ async def test_context_assembler_injects_memory_and_knowledge():
     assert context.knowledge_snippets == ["舞萌活动: approved knowledge"]
     assert context.conversation.memory_snippets == context.memory_snippets
     assert context.conversation.knowledge_snippets == context.knowledge_snippets
+
+
+async def test_context_assembler_preserves_visual_context_when_stripping_mentions():
+    assembler = AgentContextAssembler(
+        ContextBuilder(bot_name="菇菇"),
+        memory_recall_service=None,
+        knowledge_service=None,
+    )
+    context = await assembler.build(
+        mention_input(),
+        recent_message("<@999> 就这个啊，你觉得这个怎么样 [图：mushBot应用机器人在线呢]"),
+        BotState(),
+    )
+    latest = context.conversation.recent_messages[-1].content
+    assert latest.startswith("就这个啊，你觉得这个怎么样")
+    assert "[图：mushBot应用机器人在线呢]" in latest
 
 
 async def test_context_assembler_respects_disabled_memory():
@@ -326,6 +351,52 @@ async def test_runtime_reply_react_no_reply_and_search():
     )
     assert failed.kind == AgentOutcomeKind.REPLY
     assert "没找到靠谱来源" in failed.reply_text
+
+
+async def test_mention_reply_prompt_includes_current_image_description():
+    runtime, engine = runtime_for(PlannerDecision(ActionType.REPLY, "mention reply"))
+    reply = await runtime.handle_message(
+        mention_input("就这个啊，你觉得这个怎么样"),
+        recent_messages=recent_message("<@999> 就这个啊，你觉得这个怎么样 [图：mushBot应用机器人在线呢]"),
+        bot_state=BotState(),
+    )
+    assert reply.kind == AgentOutcomeKind.REPLY
+    assert "这条消息的图片内容：mushBot应用机器人在线呢" in engine.prompts[-1]
+    assert "[图：mushBot应用机器人在线呢]" in engine.prompts[-1]
+
+
+def test_reply_style_softens_annoyed_and_image_cases():
+    generator = ReplyGenerator(bot_name="菇菇")
+    context = ContextBuilder(bot_name="菇菇").build_from_message_data(
+        recent_message("你这个也太怪了"),
+        BotState(),
+        bot_user_id=999,
+    )
+    for _ in range(20):
+        assert generator.select_style(context, Mood.ANNOYED) != ReplyStyle.SARCASTIC
+
+    image_context = ContextBuilder(bot_name="菇菇").build_from_message_data(
+        recent_message("这个颜色怎么样"),
+        BotState(),
+        bot_user_id=999,
+    )
+    for _ in range(20):
+        assert generator.select_style(
+            image_context,
+            Mood.ANNOYED,
+            message_has_image=True,
+        ) != ReplyStyle.MINIMAL
+
+    funny_context = ContextBuilder(bot_name="菇菇").build_from_message_data(
+        recent_message("笑死这也太离谱了"),
+        BotState(),
+        bot_user_id=999,
+    )
+    styles = {
+        generator.select_style(funny_context, Mood.ANNOYED)
+        for _ in range(30)
+    }
+    assert ReplyStyle.FUNNY in styles
 
 
 async def test_runtime_records_traces_for_all_outcomes():
@@ -649,11 +720,25 @@ async def test_ai_chat_cog_keeps_empty_mentions_outside_runtime():
     assert special_replies and special_replies[0] in ["何意味", "？？？", "？", "要干嘘", "这是何意味"]
 
 
+def test_ai_chat_cog_softens_rejecting_replies():
+    bot = SimpleNamespace(user=SimpleNamespace(id=999, mention="<@999>"))
+    cog = AIChatCog(bot, SimpleNamespace(data_dir="data"), services=fake_services(FakeRuntimeForCog(AgentOutcome.no_reply())))
+    cog.tics = []
+
+    assert cog._soften_rejecting_reply("行行行，我不管了！") == "行吧行吧，我接着看"
+    assert cog._soften_rejecting_reply("你爱吃就吃") == "行行行，算你会吃"
+    assert cog._soften_rejecting_reply("随便你") == "行吧，算你有理"
+    assert cog._soften_rejecting_reply("笑死，算你会吃") == "笑死，算你会吃"
+
+
 def main():
     asyncio.run(test_context_assembler_injects_memory_and_knowledge())
+    asyncio.run(test_context_assembler_preserves_visual_context_when_stripping_mentions())
     asyncio.run(test_context_assembler_respects_disabled_memory())
     asyncio.run(test_context_assembler_records_retrieval_errors())
     asyncio.run(test_runtime_reply_react_no_reply_and_search())
+    asyncio.run(test_mention_reply_prompt_includes_current_image_description())
+    test_reply_style_softens_annoyed_and_image_cases()
     asyncio.run(test_runtime_records_traces_for_all_outcomes())
     asyncio.run(test_runtime_trace_includes_context_errors_and_jsonl_writer())
     asyncio.run(test_runtime_trace_recorder_failure_does_not_affect_outcome())
@@ -662,6 +747,7 @@ def main():
     asyncio.run(test_ai_chat_cog_boundary_cases_for_runtime())
     asyncio.run(test_ai_chat_cog_migrates_non_empty_mentions_to_runtime())
     asyncio.run(test_ai_chat_cog_keeps_empty_mentions_outside_runtime())
+    test_ai_chat_cog_softens_rejecting_replies()
     print("Agent runtime tests passed")
 
 

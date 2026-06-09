@@ -557,6 +557,8 @@ class AIChatCog(commands.Cog):
         
         # 去除多余空格
         text = ' '.join(text.split())
+
+        text = self._soften_rejecting_reply(text)
         
         # 注入口癖（40% 概率）
         if random.random() < 0.40:
@@ -565,6 +567,25 @@ class AIChatCog(commands.Cog):
                 text = text + k
         
         return text
+
+    @staticmethod
+    def _soften_rejecting_reply(text: str) -> str:
+        rejecting_patterns = [
+            "我不管了",
+            "随便你",
+            "别烦我",
+            "你爱吃就吃",
+            "你爱怎样怎样",
+            "关我什么事",
+        ]
+        if not any(pattern in text for pattern in rejecting_patterns):
+            return text
+
+        if "吃" in text:
+            return "行行行，算你会吃"
+        if "烦" in text or "不管" in text:
+            return "行吧行吧，我接着看"
+        return "行吧，算你有理"
     
     @commands.command(name="learn")
     async def learn(self, ctx: commands.Context, *, topic: str) -> None:

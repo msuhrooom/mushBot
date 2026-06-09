@@ -317,8 +317,13 @@ class AgentContextAssembler:
         # 数据库里存的是原始消息（含 "@菇菇"），但 agent_input.content 已经剥离了
         # @ 前缀。planner 和 reply generator 都应该看去掉 @ 之后的文本，否则
         # LLM 会在 prompt 里看到 "@菇菇 你好吗" 而不是 "你好吗"。
+        # 但注意：图片描述会在 cog 层以 "[图：...]" 追加到 recent_messages。
+        # 覆写时必须保留这个视觉缓存，否则 planner 会以为自己看不到图。
         if conversation.recent_messages:
-            conversation.recent_messages[-1].content = agent_input.content
+            conversation.recent_messages[-1].content = self._merge_visual_context(
+                agent_input.content,
+                conversation.recent_messages[-1].content,
+            )
 
         context_errors: dict[str, str] = {}
 
@@ -366,6 +371,20 @@ class AgentContextAssembler:
             knowledge_retrieval_enabled=self.knowledge_service is not None,
             context_errors=context_errors,
         )
+
+    @staticmethod
+    def _merge_visual_context(current_content: str, stored_content: str) -> str:
+        """Preserve cached "[图：...]" descriptions when normalizing mention text."""
+        marker = "[图："
+        if marker not in stored_content or marker in current_content:
+            return current_content
+        start = stored_content.find(marker)
+        end = stored_content.find("]", start)
+        if end == -1:
+            visual_context = stored_content[start:]
+        else:
+            visual_context = stored_content[start : end + 1]
+        return f"{current_content} {visual_context}".strip()
 
 
 # ---------------------------------------------------------------------------
@@ -829,9 +848,30 @@ class AgentRuntime:
         - "自然地说记忆/知识" 防止 Bot 用"根据我的记忆..."这种奇怪语气
         - "不要装高冷或装没看见" 是对早期版本回避行为的修正
         """
+        image_context = self._current_image_context(conversation)
         return (
             f"{conversation.format_for_prompt(max_messages=8)}\n"
             f"有人 @ 你说：{agent_input.content}\n\n"
+            f"{image_context}"
             "（像普通群友一样直接回应，15字内。不要装高冷或装没看见，要直接回应内容。"
             "如果用了记忆或知识，要自然地说，不要像在读档案。）"
         )
+
+    @staticmethod
+    def _current_image_context(conversation: ConversationContext) -> str:
+        if not conversation.recent_messages:
+            return ""
+        content = conversation.recent_messages[-1].content
+        marker = "[图："
+        start = content.find(marker)
+        if start == -1:
+            return ""
+        end = content.find("]", start)
+        if end == -1:
+            desc = content[start + len(marker) :]
+        else:
+            desc = content[start + len(marker) : end]
+        desc = desc.strip()
+        if not desc:
+            return ""
+        return f"这条消息的图片内容：{desc}\n\n"

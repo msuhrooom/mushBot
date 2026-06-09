@@ -31,9 +31,9 @@ STYLE_TEMPLATES = {
         "allow_questions": False
     },
     "sarcastic": {
-        "tone": "讽刺、调皮",
-        "instruction": "用带点讽刺或调侃的语气回应，但别太过分。",
-        "examples": ["是是是", "你说得对", "绷不住了", "6"],
+        "tone": "轻微吐槽、调皮",
+        "instruction": "可以轻轻吐槽一下，但不能攻击、拒绝、摆烂，也不要显得不耐烦。",
+        "examples": ["行吧算你会说", "这也能行", "绷不住了", "6"],
         "max_length": 20,
         "allow_questions": False
     },

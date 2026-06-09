@@ -402,6 +402,7 @@ def test_app_services_bootstrap():
     services = build_app_services(cfg, MongoDBManager(uri=""))
     assert services.knowledge_service is not None
     assert services.knowledge_candidate_service is not None
+    assert services.lore_service is not None
     assert services.auto_candidate_learning_enabled is False
 
 

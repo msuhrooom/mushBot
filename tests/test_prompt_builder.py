@@ -29,6 +29,14 @@ def test_base_prompts():
     mood = base_prompts.format_mood_state("happy")
     print(f"Mood State (happy): {mood}")
     assert len(mood) > 0
+
+    annoyed = base_prompts.format_mood_state("annoyed")
+    assert "小脾气" not in annoyed
+    assert "克制" in annoyed
+    assert "我不管了" in base_prompts.NATURAL_CONSTRAINTS
+    assert "接住话题" in base_prompts.NATURAL_CONSTRAINTS
+    assert "[本群lore]" in base_prompts.NATURAL_CONSTRAINTS
+    assert "当前服务器里的梗/约定" in base_prompts.NATURAL_CONSTRAINTS
     
     print("✅ Base prompts working\n")
 
@@ -88,6 +96,11 @@ def test_reply_prompts():
         print(f"  Max length: {template['max_length']}")
         print(f"  Examples: {', '.join(template['examples'][:3])}")
         print()
+
+    sarcastic = reply_prompts.get_style_template("sarcastic")
+    assert "讽刺" not in sarcastic["tone"]
+    assert "不能攻击" in sarcastic["instruction"]
+    assert "摆烂" in sarcastic["instruction"]
     
     print("✅ Reply prompts working\n")
 
