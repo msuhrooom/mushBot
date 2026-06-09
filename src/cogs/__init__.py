@@ -14,6 +14,7 @@ from .daily_news import DailyNewsCog
 from .knowledge_admin import KnowledgeAdminCog
 from .agent_debug import AgentDebugCog
 from .chronicle import ChronicleCog
+from .followup import FollowupCog
 from .lore import LoreCog
 
 async def register_cogs(bot: commands.Bot, cfg: Config, services: AppServices | None = None) -> None:
@@ -45,6 +46,11 @@ def _build_cogs(
         ),
         *(
             [ChronicleCog(bot, cfg, services)]
+            if services is not None
+            else []
+        ),
+        *(
+            [FollowupCog(bot, cfg, services)]
             if services is not None
             else []
         ),
