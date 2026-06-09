@@ -174,7 +174,7 @@ class AgentTrace:
 
 
 # ---------------------------------------------------------------------------
-# 写入器
+# 写入器 / 读取器
 # ---------------------------------------------------------------------------
 
 class AgentTraceRecorder:
@@ -217,3 +217,89 @@ class AgentTraceRecorder:
                 handle.write(json.dumps(trace.to_dict(), ensure_ascii=False) + "\n")
         except Exception as exc:
             logger.warning("Failed to record agent trace: %s", exc)
+
+
+class AgentTraceReader:
+    """Read local JSONL traces for admin debug commands and replay seeds."""
+
+    def __init__(self, path: str, *, max_scan_lines: int = 5000) -> None:
+        self.path = path
+        self.max_scan_lines = max(1, max_scan_lines)
+
+    def recent(self, limit: int = 1) -> list[dict[str, Any]]:
+        """Return recent traces newest-first.
+
+        Missing files return an empty list. Malformed lines are skipped so a
+        partially written line does not break debug commands.
+        """
+        limit = max(1, min(limit, self.max_scan_lines))
+        traces: list[dict[str, Any]] = []
+        for line in self._iter_recent_lines():
+            trace = self._parse_line(line)
+            if not trace:
+                continue
+            traces.append(trace)
+            if len(traces) >= limit:
+                break
+        return traces
+
+    def find_by_id(self, trace_id: str) -> dict[str, Any] | None:
+        """Find a trace by full id or unique prefix, scanning newest-first."""
+        trace_id = trace_id.strip()
+        if not trace_id:
+            return None
+        for line in self._iter_recent_lines():
+            trace = self._parse_line(line)
+            if not trace:
+                continue
+            current_id = str(trace.get("trace_id", ""))
+            if current_id == trace_id or current_id.startswith(trace_id):
+                return trace
+        return None
+
+    @staticmethod
+    def build_replay_seed(trace: dict[str, Any]) -> dict[str, Any]:
+        """Build a minimal replay seed from a trace without executing runtime."""
+        context_summary = trace.get("context_summary") or {}
+        return {
+            "trace_id": trace.get("trace_id", ""),
+            "created_at": trace.get("created_at", ""),
+            "trigger_type": trace.get("trigger_type", "ambient"),
+            "input": trace.get("input") or {},
+            "bot_state": context_summary.get("bot_state") or {},
+            "recent": {
+                "message_count": context_summary.get("recent_message_count", 0),
+                "latest_message": context_summary.get("latest_message", ""),
+                "guild_name": context_summary.get("guild_name", ""),
+                "channel_name": context_summary.get("channel_name", ""),
+            },
+            "expected_decision": trace.get("decision") or {},
+            "expected_outcome": trace.get("outcome") or {},
+        }
+
+    def _iter_recent_lines(self):
+        if not os.path.exists(self.path):
+            return
+
+        try:
+            with open(self.path, "r", encoding="utf-8") as handle:
+                lines = handle.readlines()[-self.max_scan_lines :]
+        except Exception as exc:
+            logger.warning("Failed to read agent traces: %s", exc)
+            return
+
+        for line in reversed(lines):
+            if line.strip():
+                yield line
+
+    @staticmethod
+    def _parse_line(line: str) -> dict[str, Any] | None:
+        try:
+            parsed = json.loads(line)
+        except json.JSONDecodeError as exc:
+            logger.warning("Skipping malformed agent trace line: %s", exc)
+            return None
+        if not isinstance(parsed, dict):
+            logger.warning("Skipping non-object agent trace line")
+            return None
+        return parsed

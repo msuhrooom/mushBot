@@ -120,5 +120,34 @@ async def test_mood_manager():
     print("=" * 70)
 
 
+def test_negative_mood_is_softened():
+    mood_mgr = MoodManager()
+    guild_id = 999
+
+    for _ in range(3):
+        sentiment = mood_mgr.analyze_message_sentiment("烦死了真的")
+        mood_mgr.update_mood(guild_id, sentiment)
+
+    state = mood_mgr.get_mood_state(guild_id)
+    assert state.current_mood != Mood.ANNOYED
+    assert state.mood_value > mood_mgr.ANNOYED_THRESHOLD
+
+    state.mood_value = 0
+    state.energy = 100
+    for _ in range(4):
+        sentiment = mood_mgr.analyze_message_sentiment("滚，垃圾")
+        mood_mgr.update_mood(guild_id, sentiment)
+
+    state = mood_mgr.get_mood_state(guild_id)
+    assert state.current_mood == Mood.ANNOYED
+
+    influence = mood_mgr.get_mood_influence_on_reply(guild_id)
+    assert "小脾气" not in influence
+    assert "讽刺" not in influence
+    assert "不管" not in influence
+    assert "不能拒绝" in influence
+
+
 if __name__ == "__main__":
+    test_negative_mood_is_softened()
     asyncio.run(test_mood_manager())

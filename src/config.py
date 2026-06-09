@@ -34,6 +34,10 @@ class Config:
     search_action_enabled: bool = False
     search_action_only_mentioned: bool = False
     search_action_cache_seconds: int = 60
+    lore_passive_suggest_enabled: bool = False
+    lore_min_repeat_count: int = 3
+    lore_min_users: int = 2          # 至少有多少个不同用户使用过，才进入 lore 候选
+    lore_repeat_window_messages: int = 200
 
 
 def load_config() -> Config:
@@ -112,6 +116,24 @@ def load_config() -> Config:
         search_action_cache_seconds = int(os.getenv("SEARCH_ACTION_CACHE_SECONDS", "60"))
     except ValueError:
         search_action_cache_seconds = 60
+    lore_passive_suggest_enabled = os.getenv("LORE_PASSIVE_SUGGEST_ENABLED", "false").lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    try:
+        lore_min_repeat_count = int(os.getenv("LORE_MIN_REPEAT_COUNT", "3"))
+    except ValueError:
+        lore_min_repeat_count = 3
+    try:
+        lore_min_users = int(os.getenv("LORE_MIN_USERS", "2"))
+    except ValueError:
+        lore_min_users = 2
+    try:
+        lore_repeat_window_messages = int(os.getenv("LORE_REPEAT_WINDOW_MESSAGES", "200"))
+    except ValueError:
+        lore_repeat_window_messages = 200
 
     return Config(
         token=token,
@@ -134,4 +156,8 @@ def load_config() -> Config:
         search_action_enabled=search_action_enabled,
         search_action_only_mentioned=search_action_only_mentioned,
         search_action_cache_seconds=max(0, search_action_cache_seconds),
+        lore_passive_suggest_enabled=lore_passive_suggest_enabled,
+        lore_min_repeat_count=max(1, lore_min_repeat_count),
+        lore_min_users=max(1, lore_min_users),
+        lore_repeat_window_messages=max(1, lore_repeat_window_messages),
     )

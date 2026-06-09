@@ -325,7 +325,12 @@ class BrainPlanner:
                     )
 
                     # 将 LLM 返回的 action 字符串映射为 ActionType
-                    if action_str == "search" and effective_search_enabled:
+                    latest_content = context.recent_messages[-1].content if context.recent_messages else ""
+                    if (
+                        action_str == "search"
+                        and effective_search_enabled
+                        and self._should_search(latest_content)
+                    ):
                         action = ActionType.SEARCH     # 搜索决策，且已启用搜索
                     elif action_str == "reply" or action_str == "search":
                         # LLM 说要搜索但搜索未启用时，降级为普通回复
@@ -560,19 +565,9 @@ class BrainPlanner:
     def _should_search(content: str) -> bool:
         """启发式判断消息是否是需要搜索的时效性问题。
 
-        判断逻辑（两个条件必须同时满足）：
-            条件 A：含有时效性关键词
-                    "今天"、"现在"、"最新"、"活动"、"更新"、"版本"、
-                    "新闻"、"价格"、"开服"、"维护"、"限时"、"公告"、
-                    "什么时候"、"几点"
-
-            条件 B：含有问句标记（"吗"/"么"/"？"/"?"）
-                    或包含"活动"、"公告"等可直接作为搜索目标的词
-
-        例子：
-            "今天舞萌有活动吗" → A: "今天"+"活动" / B: "活动" → True
-            "活动什么时候结束" → A: "活动"+"什么时候" / B: "活动" → True
-            "今天天气不错"     → A: "今天" / B: 无问句 → False（陈述句，不搜索）
+        搜索只用于外部事实，不用于个人体验、图片评价和玩笑语境。
+        因此不能只看 "今天 + 吗/么"；例如 "我今天吃了这个，你觉得怎么样"
+        虽然包含 "今天" 和 "怎么样"，但它要的是群友式评价，不是联网搜索。
 
         Args:
             content: 消息正文（应已剥离 @ 前缀）。
@@ -580,24 +575,45 @@ class BrainPlanner:
         Returns:
             True 表示应该搜索；False 表示不需要。
         """
-        if not content.strip():
+        content = content.strip()
+        if not content:
             return False
 
-        temporal_keywords = (
-            "今天", "现在", "最新", "活动", "更新", "版本",
-            "新闻", "价格", "开服", "维护", "限时", "公告",
-            "什么时候", "几点",
-        )
-        question_markers = ("吗", "么", "？", "?")
+        first_person_markers = ("我", "咱", "俺")
+        personal_action_markers = ("吃", "喝", "做", "买", "拍", "发了", "发的")
+        if any(me in content for me in first_person_markers) and any(
+            action in content for action in personal_action_markers
+        ):
+            return False
 
-        # 条件 A：含时效关键词
-        has_temporal = any(word in content for word in temporal_keywords)
-        # 条件 B：含问句标记，或包含几个可直接搜索的词
-        is_question_or_searchable = any(marker in content for marker in question_markers) or any(
-            word in content for word in ("活动", "公告", "更新", "维护", "新闻")
+        food_or_joke_markers = ("吃了啥", "吃了什么", "刚吃", "刚喝", "好吃吗")
+        if any(marker in content for marker in food_or_joke_markers):
+            return False
+
+        external_search_terms = (
+            "活动", "公告", "更新", "版本", "新闻", "价格",
+            "开服", "维护", "限时", "联动", "卡池", "上线",
+            "发布", "赛程", "日程", "截止", "天气",
+        )
+        schedule_terms = ("什么时候", "几点", "哪天", "日期", "时间", "开始", "结束")
+        fresh_terms = ("今天", "现在", "最新", "目前", "最近", "刚刚")
+        question_markers = (
+            "吗", "？", "?", "多少", "有没有", "是否", "哪",
+            "什么时间", "什么时候", "几点",
         )
 
-        return has_temporal and is_question_or_searchable
+        has_external_topic = any(term in content for term in external_search_terms)
+        has_schedule_topic = any(term in content for term in schedule_terms)
+        has_fresh_context = any(term in content for term in fresh_terms)
+        is_question = any(marker in content for marker in question_markers)
+
+        subjective_markers = ("你觉得", "怎么样", "好不好看", "像不像", "可爱吗", "帅吗")
+        if any(marker in content for marker in subjective_markers) and not has_external_topic:
+            return False
+
+        return (has_external_topic or has_schedule_topic) and (
+            has_fresh_context or is_question or has_schedule_topic
+        )
 
     @staticmethod
     def _build_search_query(content: str) -> str:

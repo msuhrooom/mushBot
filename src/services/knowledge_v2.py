@@ -215,6 +215,8 @@ class KnowledgeSnippet:
     score: int
 
     def format_for_prompt(self) -> str:
+        if self.domain == KnowledgeDomain.GENERAL.value and self.category.lower() == "lore":
+            return f"[本群lore] {self.title}: {self.content}"
         return f"{self.title}: {self.content}"
 
 
@@ -659,8 +661,75 @@ class KnowledgeCandidateRepository:
         ]
         return sorted(candidates, key=lambda c: c.created_at, reverse=True)[:limit]
 
+    async def list_by_category(
+        self,
+        guild_id: Optional[int],
+        *,
+        domain: str,
+        category: str,
+        status: Optional[str] = None,
+        limit: int = 10,
+    ) -> list[KnowledgeCandidate]:
+        category_lower = category.lower()
+        if self._enabled:
+            query: dict[str, Any] = {
+                "proposed_domain": domain,
+                "proposed_category": category_lower,
+            }
+            if status:
+                query["status"] = status
+            if guild_id is not None:
+                query["guild_id"] = _serialize_id(guild_id)
+            docs = await self.mongo.db.knowledge_candidates.find(query).sort(
+                "created_at", -1
+            ).limit(limit).to_list(length=limit)
+            return [KnowledgeCandidate.from_doc(doc) for doc in docs]
+
+        candidates = [
+            c
+            for c in self._memory
+            if c.proposed_domain == domain
+            and c.proposed_category.lower() == category_lower
+            and (status is None or c.status == status)
+            and (guild_id is None or c.guild_id == guild_id)
+        ]
+        return sorted(candidates, key=lambda c: c.created_at, reverse=True)[:limit]
+
     async def update(self, candidate: KnowledgeCandidate) -> KnowledgeCandidate:
         return await self.insert(candidate)
+
+    async def delete_by_category(
+        self,
+        guild_id: int,
+        *,
+        domain: str,
+        category: str,
+        status: Optional[str] = None,
+    ) -> int:
+        category_lower = category.lower()
+        if self._enabled:
+            query: dict[str, Any] = {
+                "guild_id": _serialize_id(guild_id),
+                "proposed_domain": domain,
+                "proposed_category": category_lower,
+            }
+            if status:
+                query["status"] = status
+            result = await self.mongo.db.knowledge_candidates.delete_many(query)
+            return result.deleted_count
+
+        before = len(self._memory)
+        self._memory = [
+            candidate
+            for candidate in self._memory
+            if not (
+                candidate.guild_id == guild_id
+                and candidate.proposed_domain == domain
+                and candidate.proposed_category.lower() == category_lower
+                and (status is None or candidate.status == status)
+            )
+        ]
+        return before - len(self._memory)
 
     async def delete_guild(self, guild_id: int) -> int:
         if self._enabled:
@@ -995,29 +1064,48 @@ def _score_entry(query: str, entry: KnowledgeEntry) -> int:
         entry.domain.lower(),
     ]
 
+    score = 0
     if query_lower == keyword:
-        return 100
-    if query_lower in aliases:
-        return 95
-    if keyword and keyword in query_lower:
-        return 85
-    if any(alias and alias in query_lower for alias in aliases):
-        return 80
-    if query_lower in keyword or any(query_lower in alias for alias in aliases):
-        return 70
-    if any(query_lower in haystack for haystack in haystacks):
-        return 45
+        score = 100
+    elif query_lower in aliases:
+        score = 95
+    elif keyword and keyword in query_lower:
+        score = 85
+    elif any(alias and alias in query_lower for alias in aliases):
+        score = 80
+    elif query_lower in keyword or any(query_lower in alias for alias in aliases):
+        score = 70
+    elif any(query_lower in haystack for haystack in haystacks):
+        score = 45
 
-    terms = _terms(query_lower)
-    if keyword in terms or any(alias in terms for alias in aliases):
-        return 60
-    if any(term in " ".join(haystacks) for term in terms):
-        return 30
-    return 0
+    is_lore = entry.domain == KnowledgeDomain.GENERAL.value and entry.category.lower() == "lore"
+    if score == 0 and is_lore:
+        normalized_query = _normalize_lore_text(query_lower)
+        normalized_keyword = _normalize_lore_text(keyword)
+        normalized_aliases = [_normalize_lore_text(alias) for alias in aliases]
+        if normalized_keyword and normalized_keyword in normalized_query:
+            score = 82
+        elif any(alias and alias in normalized_query for alias in normalized_aliases):
+            score = 78
+
+    if score == 0:
+        terms = _terms(query_lower)
+        if keyword in terms or any(alias in terms for alias in aliases):
+            score = 60
+        elif any(term in " ".join(haystacks) for term in terms):
+            score = 30
+
+    if score > 0 and is_lore:
+        score += 8
+    return score
 
 
 def _terms(text: str) -> list[str]:
     return re.findall(r"[a-z0-9_!+#.-]+|[\u4e00-\u9fff]{2,6}", text.lower())
+
+
+def _normalize_lore_text(text: str) -> str:
+    return re.sub(r"[的了呢啊吧吗嘛呀喔哦哇噢]", "", text.lower())
 
 
 def _infer_domain_category(topic: str) -> tuple[str, str]:

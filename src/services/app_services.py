@@ -9,6 +9,7 @@ from typing import Optional
 from config import Config
 from services.ai_engine import AIEngine
 from services.llm_client import LLMClient
+from services.lore_service import LoreService
 from services.memory_recall import MemoryRecallService
 from services.memory_manager import get_memory_manager, MemoryManager
 from services.mongodb_manager import MongoDBManager
@@ -29,7 +30,7 @@ from services.repositories import (
     SessionRepository,
     UserPreferenceRepository,
 )
-from chat.agent import AgentContextAssembler, AgentRuntime, AgentTraceRecorder
+from chat.agent import AgentContextAssembler, AgentRuntime, AgentTraceReader, AgentTraceRecorder
 from chat.brain.planner import BrainPlanner
 from chat.context.context_builder import ContextBuilder
 from chat.knowledge.knowledge_searcher import KnowledgeSearcher
@@ -64,8 +65,10 @@ class AppServices:
     knowledge_risk_assessor: KnowledgeRiskAssessor
     knowledge_service: KnowledgeService
     knowledge_candidate_service: KnowledgeCandidateService
+    lore_service: LoreService
     image_describer: Optional[ImageDescriber]
     search_tool_service: SearchToolService
+    agent_trace_reader: AgentTraceReader
     agent_trace_recorder: AgentTraceRecorder
     agent_context_assembler: AgentContextAssembler
     agent_runtime: AgentRuntime
@@ -120,6 +123,12 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         searcher_factory=searcher_factory,
         risk_assessor=knowledge_risk_assessor,
     )
+    lore_service = LoreService(
+        entry_repository=knowledge_entries,
+        candidate_repository=knowledge_candidates,
+        knowledge_service=knowledge_service,
+        llm_client=llm_client,   # 用于可选的 LLM 批量验证（!lore_scan --llm）
+    )
     search_tool_service = SearchToolService(
         searcher_factory,
         cache_seconds=cfg.search_action_cache_seconds,
@@ -131,9 +140,9 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         active_memory_recall=cfg.active_memory_recall,
         memory_recall_limit=cfg.memory_recall_limit,
     )
-    agent_trace_recorder = AgentTraceRecorder(
-        os.path.join(cfg.data_dir, "agent_traces.jsonl")
-    )
+    agent_trace_path = os.path.join(cfg.data_dir, "agent_traces.jsonl")
+    agent_trace_reader = AgentTraceReader(agent_trace_path)
+    agent_trace_recorder = AgentTraceRecorder(agent_trace_path)
     agent_runtime = AgentRuntime(
         context_assembler=agent_context_assembler,
         planner=brain_planner,
@@ -179,8 +188,10 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         knowledge_risk_assessor=knowledge_risk_assessor,
         knowledge_service=knowledge_service,
         knowledge_candidate_service=knowledge_candidate_service,
+        lore_service=lore_service,
         image_describer=image_describer,
         search_tool_service=search_tool_service,
+        agent_trace_reader=agent_trace_reader,
         agent_trace_recorder=agent_trace_recorder,
         agent_context_assembler=agent_context_assembler,
         agent_runtime=agent_runtime,

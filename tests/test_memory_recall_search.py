@@ -94,6 +94,18 @@ def test_fallback_planner_search_action():
     static_question = enabled._fallback_decide(context_for("舞萌怎么玩"))
     assert static_question.action == ActionType.REPLY
 
+    personal_food = enabled._fallback_decide(context_for("我今天吃了这个，你觉得怎么样"))
+    assert personal_food.action == ActionType.REPLY
+
+    bot_food_joke = enabled._fallback_decide(context_for("今天我吃了菇菇"))
+    assert bot_food_joke.action == ActionType.REPLY
+
+    personal_followup = enabled._fallback_decide(context_for("你知道我吃了啥吗"))
+    assert personal_followup.action == ActionType.REPLY
+
+    local_lore_question = enabled._fallback_decide(context_for("吃菇菇是什么"))
+    assert local_lore_question.action == ActionType.REPLY
+
     cooldown_context = context_for("今天舞萌有活动吗")
     cooldown_context.bot_state.cooldown_count = 1
     cooldown_decision = enabled._fallback_decide(cooldown_context)
@@ -118,6 +130,9 @@ async def test_llm_planner_search_parse():
     decision = await planner._llm_decide(context_for("今天舞萌有活动吗"))
     assert decision.action == ActionType.SEARCH
     assert decision.tool_query == "舞萌 今天 活动"
+
+    false_positive = await planner._llm_decide(context_for("我今天吃了这个，你觉得怎么样"))
+    assert false_positive.action == ActionType.REPLY
 
     disabled = BrainPlanner(llm_client=FakeLLM(), search_enabled=False)
     disabled_decision = await disabled._llm_decide(context_for("今天舞萌有活动吗"))

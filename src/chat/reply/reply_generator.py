@@ -73,7 +73,7 @@ class ReplyGenerator:
             Mood.EXCITED: [ReplyStyle.ENGAGED, ReplyStyle.FUNNY, ReplyStyle.CASUAL],
             Mood.HAPPY: [ReplyStyle.CASUAL, ReplyStyle.ENGAGED, ReplyStyle.SUPPORTIVE],
             Mood.TIRED: [ReplyStyle.MINIMAL, ReplyStyle.CASUAL],
-            Mood.ANNOYED: [ReplyStyle.SARCASTIC, ReplyStyle.MINIMAL],
+            Mood.ANNOYED: [ReplyStyle.CASUAL, ReplyStyle.MINIMAL],
             Mood.SHY: [ReplyStyle.CASUAL, ReplyStyle.MINIMAL],
             Mood.NEUTRAL: [ReplyStyle.CASUAL, ReplyStyle.ENGAGED]
         }
@@ -84,7 +84,7 @@ class ReplyGenerator:
         # Context-based adjustments
         if message_has_image:
             # Images often get brief reactions
-            preferred_styles = [ReplyStyle.CASUAL, ReplyStyle.FUNNY, ReplyStyle.MINIMAL]
+            preferred_styles = [ReplyStyle.CASUAL, ReplyStyle.FUNNY]
         
         if message_length > 100:
             # Long messages deserve engaged responses
@@ -96,7 +96,7 @@ class ReplyGenerator:
             last_msg = context.recent_messages[-1].content.lower()
             
             # Funny keywords
-            if any(kw in last_msg for kw in ['哈哈', '笑', '草', 'lol']):
+            if any(kw in last_msg for kw in ['哈哈', '笑', '草', 'lol', '笑死', '绷不住']):
                 if ReplyStyle.FUNNY not in preferred_styles:
                     preferred_styles.insert(0, ReplyStyle.FUNNY)
             

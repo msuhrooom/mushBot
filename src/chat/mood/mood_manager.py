@@ -81,7 +81,7 @@ class MoodManager:
         # Mood thresholds
         self.HAPPY_THRESHOLD = 20.0
         self.EXCITED_THRESHOLD = 50.0
-        self.ANNOYED_THRESHOLD = -20.0
+        self.ANNOYED_THRESHOLD = -45.0
         self.TIRED_ENERGY = 30.0
     
     async def start(self):
@@ -136,8 +136,9 @@ class MoodManager:
         state.interaction_count += 1
         state.last_interaction_time = time.time()
         
-        # Apply sentiment to mood value
-        mood_change = sentiment * 10.0  # Scale sentiment
+        # Apply sentiment to mood value. Negative changes are capped so light
+        # disagreement does not quickly become an annoyed persona.
+        mood_change = self._mood_change_from_sentiment(sentiment)
         
         # Bonus for compliments
         if is_compliment:
@@ -268,11 +269,19 @@ class MoodManager:
             Mood.HAPPY: "心情不错，可以更友善、更愿意聊天。",
             Mood.EXCITED: "很兴奋！回复可以更热情、更活跃。",
             Mood.TIRED: "有点累，回复简短一点就好。",
-            Mood.ANNOYED: "心情不太好，回复可以带点小脾气（但不要过分）。",
+            Mood.ANNOYED: "有点不耐烦，但仍然友好。可以简短吐槽，不能拒绝对方或阴阳怪气。",
             Mood.SHY: "有点害羞，回复可以带点扰捏、卖萃。"
         }
         
         return influences.get(state.current_mood, influences[Mood.NEUTRAL])
+
+    @staticmethod
+    def _mood_change_from_sentiment(sentiment: float) -> float:
+        if sentiment >= 0:
+            return min(10.0, sentiment * 10.0)
+        if sentiment <= -0.8:
+            return max(-12.0, sentiment * 12.0)
+        return max(-5.0, sentiment * 8.0)
     
     def analyze_message_sentiment(self, content: str) -> float:
         """Simple sentiment analysis of message content.
@@ -290,22 +299,25 @@ class MoodManager:
             '！！', '233', 'www', 'hhh'
         ]
         
-        # Negative keywords  
-        negative_words = [
-            '坏', '差', '烂', '讨厌', '笨', '傻', '蠢', '垃圾',
-            '滚', '闭嘴', '无聊', '没意思', '烦', '吵'
-        ]
+        light_negative_words = ['无聊', '没意思', '烦', '吵']
+        strong_negative_words = ['滚', '闭嘴', '垃圾', '傻', '蠢', '讨厌', '烂', '笨']
+        mild_negative_words = ['坏', '差']
         
         content_lower = content.lower()
         
         positive_count = sum(1 for word in positive_words if word in content_lower)
-        negative_count = sum(1 for word in negative_words if word in content_lower)
+        light_negative_count = sum(1 for word in light_negative_words if word in content_lower)
+        strong_negative_count = sum(1 for word in strong_negative_words if word in content_lower)
+        mild_negative_count = sum(1 for word in mild_negative_words if word in content_lower)
+        negative_count = light_negative_count + strong_negative_count + mild_negative_count
         
         # Simple scoring
         if positive_count > negative_count:
             return min(1.0, positive_count * 0.3)
+        elif strong_negative_count > 0:
+            return max(-1.0, -(strong_negative_count * 0.5 + light_negative_count * 0.15))
         elif negative_count > positive_count:
-            return max(-1.0, -negative_count * 0.3)
+            return max(-0.5, -(light_negative_count * 0.15 + mild_negative_count * 0.2))
         else:
             return 0.0
 
