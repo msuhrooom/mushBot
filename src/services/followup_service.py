@@ -5,8 +5,9 @@
 让菇菇像真群友一样"惦记"事情：有人说"待会去超市"，过几小时菇菇 @ TA 问
 "超市买了啥菇"；有人说"明天考试"，第二天中午问"今天考得咋样呀"。
 
-本模块只负责"延迟回访"的存储与到点取出（Phase 0 骨架），不含检测逻辑——
-检测（从聊天里识别出值得回访的事）会在后续阶段挂到 ai_chat 的消息管道上。
+本模块负责"延迟回访"的全流程：从一句话里检测值得回访的事（规则 + LLM）、
+排程入库、到点取出、触发时按菇菇语气渲染，以及回报感知（本人已汇报就撤回访）。
+cog（cogs/followup.py）负责派发循环与命令；检测钩子挂在 cogs/ai_chat.py 的消息管道上。
 
 与 chronicle 的关系
 -------------------
@@ -150,7 +151,7 @@ _FUTURE_CUES = (
     "待会", "等会", "等下", "等等", "一会儿", "一会", "晚点", "过会", "回头", "马上", "待一会",
     "今晚", "今天晚上", "今夜", "晚上", "明天", "明儿", "明日", "后天", "大后天",
     "中午", "下午", "早上", "上午", "准备", "打算", "要去", "想去", "得去",
-    "约", "约了", "约好", "预约", "报名", "计划", "回头", "晚些",
+    "约", "约了", "约好", "预约", "报名", "计划", "回头", "晚些", "现在"
 )
 
 # "已经发生/办完"信号：命中则认为是事后汇报而非将来计划，不排程
@@ -160,7 +161,7 @@ _COMPLETED_MARKERS = (
 )
 
 # 相对短时（"待会/等会"）标记 —— 触发相对延迟而非固定钟点
-_SOON_MARKERS = ("待会", "等会", "等下", "等等", "一会儿", "一会", "晚点", "过会", "回头", "马上", "待一会")
+_SOON_MARKERS = ("待会", "等会", "等下", "等等", "一会儿", "现在", "一会", "晚点", "过会", "回头", "马上", "待一会")
 
 # 明确的"哪天"
 _TOMORROW = ("明天", "明儿", "明日")
@@ -317,13 +318,13 @@ def _parse_explicit_time_local(
         return None
 
     period, hour_text, half, minute_text = match.groups()
-    hour = _parse_hour(hour_text)
+    hour = _parse_cn_number(hour_text)
     if hour is None or hour > 23:
         return None
     if half:
         minute = 30
     elif minute_text:
-        minute = _parse_minute(minute_text)
+        minute = _parse_cn_number(minute_text)
         if minute is None or minute > 59:
             return None
     else:
@@ -332,13 +333,8 @@ def _parse_explicit_time_local(
     return _target_local(now_local, day_offset, hour, minute)
 
 
-def _parse_hour(value: str) -> Optional[int]:
-    if value.isdigit():
-        return int(value)
-    return _CN_NUMBERS.get(value)
-
-
-def _parse_minute(value: str) -> Optional[int]:
+def _parse_cn_number(value: str) -> Optional[int]:
+    """阿拉伯数字或中文数字 → int（"9"/"九" → 9），认不出返回 None。"""
     if value.isdigit():
         return int(value)
     return _CN_NUMBERS.get(value)
@@ -354,9 +350,14 @@ def _apply_period(hour: int, period: Optional[str]) -> int:
     return hour
 
 
+def _is_past_local(target: datetime, now_local: datetime, *, margin_minutes: int) -> bool:
+    """target 是否已落在过去（带 margin 容差）。统一各处"过期就顺延"的判断。"""
+    return target <= now_local + timedelta(minutes=margin_minutes)
+
+
 def _target_local(now_local: datetime, day_offset: int, hour: int, minute: int) -> datetime:
     target = now_local.replace(hour=hour, minute=minute, second=0, microsecond=0) + timedelta(days=day_offset)
-    if day_offset == 0 and target <= now_local + timedelta(minutes=5):
+    if day_offset == 0 and _is_past_local(target, now_local, margin_minutes=5):
         target += timedelta(days=1)
     return target
 
@@ -598,12 +599,12 @@ class FollowupRepository:
 # ---------------------------------------------------------------------------
 
 class FollowupService:
-    """回访服务：排程、到点领取、取消。
+    """回访服务：检测、排程、到点领取、触发渲染、回报感知。
 
-    Phase 0 只做"存 + 取"——回访正文是现成的字符串。后续阶段会加：
-      - detect_and_schedule(message)：从聊天里 LLM 抽取出值得回访的事
-      - 触发时用 ReplyGenerator 现场生成菇菇腔，而不是存死文案
-      - 夜间不打扰、每人每天上限、dedup_key 去重等护栏
+      - detect_and_schedule：从一句话里检测意图（LLM 优先、规则兜底）并排程
+      - claim_due / render_text：到点原子领取 + 触发时按菇菇语气渲染
+      - note_report_back：本人已主动汇报就撤掉对应回访
+      - 护栏：dedup 去重、每人每天上限、安静时段钳制
     """
 
     def __init__(
@@ -769,14 +770,11 @@ class FollowupService:
         if category is None:
             return None
 
-        due_local = self._apply_due_jitter(self._resolve_due_local(text, now, category))
-        delay = self._delay_seconds_from_due_local(due_local, now)
-
-        return FollowupIntent(
+        return self._build_intent(
             kind=category.name,
-            delay_seconds=delay,
             follow_up_text=category.template(text),
-            dedup_token=f"{category.name}:{due_local:%Y-%m-%d}",
+            due_local=self._resolve_due_local(text, now, category),
+            now=now,
         )
 
     def _resolve_due_local(
@@ -819,7 +817,7 @@ class FollowupService:
         ) + timedelta(days=day)
 
         # 当天的钟点已过（如默认排今天但现在已过点）→ 改为稍后回访
-        if target <= now_local + timedelta(minutes=30):
+        if _is_past_local(target, now_local, margin_minutes=30):
             target = now_local + timedelta(minutes=category.soon_minutes)
 
         return self._clamp_quiet(target)
@@ -882,14 +880,11 @@ class FollowupService:
         bucket = (data.get("delay_bucket") or _DEFAULT_BUCKET).strip()
         immediate_ack = (data.get("immediate_ack") or "").strip() or None
 
-        due_local = self._apply_due_jitter(self._bucket_to_due_local(bucket, now_local))
-        delay = self._delay_seconds_from_due_local(due_local, now)
-
-        return FollowupIntent(
+        return self._build_intent(
             kind=kind,
-            delay_seconds=delay,
             follow_up_text=follow_up_text,
-            dedup_token=f"{kind}:{due_local:%Y-%m-%d}",
+            due_local=self._bucket_to_due_local(bucket, now_local),
+            now=now,
             immediate_ack=immediate_ack,
         )
 
@@ -903,7 +898,7 @@ class FollowupService:
         due = now_local.replace(
             hour=hour, minute=0, second=0, microsecond=0
         ) + timedelta(days=day)
-        if due <= now_local + timedelta(minutes=30):
+        if _is_past_local(due, now_local, margin_minutes=30):
             due = now_local + timedelta(hours=2)
         return self._clamp_quiet(due)
 
@@ -918,15 +913,24 @@ class FollowupService:
         delay = int((due_utc - now_utc).total_seconds())
         return max(MIN_DELAY_SECONDS, min(delay, MAX_DELAY_SECONDS))
 
-    def in_quiet_now(self, now: Optional[datetime] = None) -> bool:
-        """当前本地时间是否落在安静时段 [23:00, 08:00)。
-
-        保留为诊断/后续策略辅助。具体时间类排程会在排程时避开安静时段；
-        "待会/等会"类相对短延迟保持原始 due_at，不在派发层二次推迟。
-        """
-        now = now or datetime.utcnow()
-        hour = (now + timedelta(hours=self.local_utc_offset)).hour
-        return hour >= QUIET_START_HOUR or hour < QUIET_END_HOUR
+    def _build_intent(
+        self,
+        *,
+        kind: str,
+        follow_up_text: str,
+        due_local: datetime,
+        now: datetime,
+        immediate_ack: Optional[str] = None,
+    ) -> FollowupIntent:
+        """统一收尾：加随机偏移、算延迟、拼 dedup_token，产出 FollowupIntent。"""
+        due_local = self._apply_due_jitter(due_local)
+        return FollowupIntent(
+            kind=kind,
+            delay_seconds=self._delay_seconds_from_due_local(due_local, now),
+            follow_up_text=follow_up_text,
+            dedup_token=f"{kind}:{due_local:%Y-%m-%d}",
+            immediate_ack=immediate_ack,
+        )
 
     # ------------------------------------------------------------------
     # 触发时渲染菇菇腔（Phase 3）
