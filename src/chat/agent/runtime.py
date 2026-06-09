@@ -60,6 +60,8 @@ from chat.context.context_builder import BotState, ContextBuilder, ConversationC
 from chat.mood.mood_manager import MoodManager
 from chat.reaction.reaction_selector import ReactionSelector
 from chat.reply.reply_generator import ReplyGenerator, ReplyStyle
+from .brain import AgentBrain, BrainResult
+from .shadow_report import BrainShadowComparisonRecorder
 from .trace import AgentTrace, AgentTraceRecorder
 from services.ai_engine import AIEngine
 from services.memory_recall import MemoryRecallService
@@ -438,7 +440,9 @@ class AgentRuntime:
     reaction_selector         - 选择最合适的表情 reaction。
     mood_manager              - 读取/影响 Bot 当前心情。
     search_tool_service       - 临时搜索工具（不写入知识库）；None 则 SEARCH 退化为 REPLY。
-    trace_recorder            - JSONL trace 写入器；None 则跳过 trace。
+        trace_recorder            - JSONL trace 写入器；None 则跳过 trace。
+    shadow_brain              - Phase 1 影子 Brain；只记录对比，不执行发送。
+    shadow_comparison_recorder - 本地 markdown 对比写入器；None 则不跑 shadow。
     search_action_enabled     - 全局开关：是否允许 SEARCH 决策。
     search_action_only_mentioned - True 时只有 @ 触发的消息才允许搜索。
     post_process_reply        - 回复文字的后处理钩子（如过滤、截断）；默认恒等函数。
@@ -458,6 +462,8 @@ class AgentRuntime:
         mood_manager: MoodManager,
         search_tool_service: Optional[SearchToolService] = None,
         trace_recorder: Optional[AgentTraceRecorder] = None,
+        shadow_brain: Optional[AgentBrain] = None,
+        shadow_comparison_recorder: Optional[BrainShadowComparisonRecorder] = None,
         search_action_enabled: bool = False,
         search_action_only_mentioned: bool = False,
         post_process_reply=None,
@@ -472,6 +478,8 @@ class AgentRuntime:
         self.mood_manager = mood_manager
         self.search_tool_service = search_tool_service
         self.trace_recorder = trace_recorder
+        self.shadow_brain = shadow_brain
+        self.shadow_comparison_recorder = shadow_comparison_recorder
         self.search_action_enabled = search_action_enabled
         self.search_action_only_mentioned = search_action_only_mentioned
         # 允许外部传入 None，内部用恒等函数兜底，调用侧不需要 if/else
@@ -580,7 +588,15 @@ class AgentRuntime:
         finally:
             # 无论成功失败都记录 trace；trace 写入自身失败时会静默 warning，不再次抛异常
             if outcome:
-                self._record_trace(agent_input, bot_state, agent_context, decision, search_result, outcome)
+                legacy_trace = self._record_trace(
+                    agent_input, bot_state, agent_context, decision, search_result, outcome
+                )
+                if legacy_trace and agent_context:
+                    self._schedule_shadow_comparison(
+                        agent_input,
+                        agent_context,
+                        legacy_trace.to_dict(),
+                    )
 
         return outcome
 
@@ -609,7 +625,7 @@ class AgentRuntime:
         decision: Optional[AgentDecision],
         search_result,
         outcome: AgentOutcome,
-    ) -> None:
+    ) -> AgentTrace:
         """将本次处理的关键信息序列化为 AgentTrace 并写入 JSONL。
 
         设计说明
@@ -619,9 +635,6 @@ class AgentRuntime:
         - AgentTraceRecorder 内部会截断过长字段，不会无限膨胀日志文件。
         - 搜索结果用 getattr 访问，因为 search_result 没有固定类型约束。
         """
-        if not self.trace_recorder:
-            return
-
         # 安全地从 agent_context 里拿 conversation，可能为 None（异常情况）
         conversation = agent_context.conversation if agent_context else None
         recent_messages = conversation.recent_messages if conversation else []
@@ -685,11 +698,45 @@ class AgentRuntime:
                 "failure_reason": outcome.failure_reason,
             },
         )
+        if self.trace_recorder:
+            try:
+                self.trace_recorder.record(trace)
+            except Exception as exc:
+                # trace 写入失败不应该影响 Bot 行为，静默 warning 即可
+                logger.warning("Agent trace recorder failed: %s", exc)
+        return trace
+
+    def _schedule_shadow_comparison(
+        self,
+        agent_input: AgentInput,
+        agent_context: AgentContext,
+        legacy_trace: dict[str, Any],
+    ) -> None:
+        """Run Phase 1 shadow brain in the background and append a local comparison."""
+        if not self.shadow_brain or not self.shadow_comparison_recorder:
+            return
         try:
-            self.trace_recorder.record(trace)
+            asyncio.create_task(
+                self._run_shadow_comparison(agent_input, agent_context, legacy_trace)
+            )
+        except RuntimeError as exc:
+            logger.warning("Could not schedule shadow brain comparison: %s", exc)
+
+    async def _run_shadow_comparison(
+        self,
+        agent_input: AgentInput,
+        agent_context: AgentContext,
+        legacy_trace: dict[str, Any],
+    ) -> None:
+        try:
+            shadow = await self.shadow_brain.run_shadow(agent_input, agent_context)
         except Exception as exc:
-            # trace 写入失败不应该影响 Bot 行为，静默 warning 即可
-            logger.warning("Agent trace recorder failed: %s", exc)
+            shadow = BrainResult(status="error", error=str(exc))
+
+        try:
+            self.shadow_comparison_recorder.record(legacy_trace, shadow)
+        except Exception as exc:
+            logger.warning("Shadow comparison recorder failed: %s", exc)
 
     async def _handle_reply(
         self,

@@ -44,6 +44,8 @@ class Config:
     followup_min_gap_minutes: int = 120      # 同一人两条回访的最小间隔（错开，避免连环 @）
     followup_voice_rendering: bool = True    # 触发时是否用 LLM 把回访语过一遍菇菇当下语气
     reply_cooldown_seconds: int = 45         # 同频道两次"插话"回复的最小间隔（@ 不受限），越大越少话
+    brain_shadow_enabled: bool = True        # Phase 1：是否运行新 Brain 影子模式
+    brain_shadow_comparison_path: str = ""   # 影子对比 markdown 路径；空则使用 data_dir
     # 自发心跳（Phase 0：空转只打日志）
     heartbeat_enabled: bool = True           # 是否开启自发心跳循环
     heartbeat_dry_run: bool = True           # True=只打日志不真发（Phase 0）
@@ -177,6 +179,13 @@ def load_config() -> Config:
         reply_cooldown_seconds = int(os.getenv("REPLY_COOLDOWN_SECONDS", "45"))
     except ValueError:
         reply_cooldown_seconds = 45
+    brain_shadow_enabled = os.getenv("BRAIN_SHADOW_ENABLED", "true").lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    brain_shadow_comparison_path = os.getenv("BRAIN_SHADOW_COMPARISON_PATH", "").strip()
 
     def _flag(name: str, default: str = "true") -> bool:
         return os.getenv(name, default).lower() in {"1", "true", "yes", "on"}
@@ -227,6 +236,8 @@ def load_config() -> Config:
         followup_min_gap_minutes=max(0, followup_min_gap_minutes),
         followup_voice_rendering=followup_voice_rendering,
         reply_cooldown_seconds=max(0, reply_cooldown_seconds),
+        brain_shadow_enabled=brain_shadow_enabled,
+        brain_shadow_comparison_path=brain_shadow_comparison_path,
         heartbeat_enabled=heartbeat_enabled,
         heartbeat_dry_run=heartbeat_dry_run,
         heartbeat_interval_minutes=max(1, heartbeat_interval_minutes),

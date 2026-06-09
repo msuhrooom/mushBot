@@ -19,6 +19,9 @@ from chat.agent import (
     AgentOutcomeKind,
     AgentRuntime,
     AgentTraceRecorder,
+    BrainEffect,
+    BrainResult,
+    BrainShadowComparisonRecorder,
 )
 from chat.brain.planner import ActionType, PlannerDecision
 from chat.context.context_builder import BotState, ContextBuilder
@@ -161,6 +164,32 @@ class CollectingTraceRecorder:
         self.traces.append(trace.to_dict())
 
 
+class FakeShadowBrain:
+    def __init__(self, result=None, *, should_raise=False):
+        self.result = result or BrainResult(
+            effects=[BrainEffect(type="reply", args={"text": "shadow reply"})],
+            latency_ms=12,
+        )
+        self.should_raise = should_raise
+        self.calls = []
+
+    async def run_shadow(self, agent_input, agent_context):
+        self.calls.append((agent_input, agent_context))
+        if self.should_raise:
+            raise RuntimeError("shadow exploded")
+        return self.result
+
+
+class NotifyingShadowRecorder(BrainShadowComparisonRecorder):
+    def __init__(self, path):
+        super().__init__(path)
+        self.done = asyncio.Event()
+
+    def record(self, legacy_trace, shadow):
+        super().record(legacy_trace, shadow)
+        self.done.set()
+
+
 def agent_input(content="今天舞萌有活动吗") -> AgentInput:
     return AgentInput(
         guild_id=10,
@@ -202,6 +231,8 @@ def runtime_for(
     search_action_enabled=True,
     search_action_only_mentioned=False,
     engine=None,
+    shadow_brain=None,
+    shadow_comparison_recorder=None,
 ):
     assembler = AgentContextAssembler(
         ContextBuilder(bot_name="菇菇"),
@@ -221,6 +252,8 @@ def runtime_for(
         mood_manager=MoodManager(),
         search_tool_service=search_tool,
         trace_recorder=trace_recorder,
+        shadow_brain=shadow_brain,
+        shadow_comparison_recorder=shadow_comparison_recorder,
         search_action_enabled=search_action_enabled,
         search_action_only_mentioned=search_action_only_mentioned,
         post_process_reply=lambda text: text.strip(),
@@ -497,6 +530,60 @@ async def test_runtime_trace_recorder_failure_does_not_affect_outcome():
         bot_state=BotState(),
     )
     assert outcome.kind == AgentOutcomeKind.REPLY
+
+
+async def test_runtime_records_shadow_comparison_markdown():
+    with tempfile.TemporaryDirectory() as temp_dir:
+        path = os.path.join(temp_dir, "brain_shadow.md")
+        shadow_brain = FakeShadowBrain()
+        shadow_recorder = NotifyingShadowRecorder(path)
+        runtime, _ = runtime_for(
+            PlannerDecision(ActionType.REPLY, "legacy reply", confidence=0.9),
+            shadow_brain=shadow_brain,
+            shadow_comparison_recorder=shadow_recorder,
+        )
+
+        outcome = await runtime.handle_message(
+            agent_input("舞萌怎么玩"),
+            recent_messages=recent_message("舞萌怎么玩"),
+            bot_state=BotState(),
+        )
+
+        assert outcome.kind == AgentOutcomeKind.REPLY
+        await asyncio.wait_for(shadow_recorder.done.wait(), timeout=1.0)
+        assert shadow_brain.calls
+
+        with open(path, encoding="utf-8") as handle:
+            content = handle.read()
+
+        assert "# Brain Shadow Comparisons" in content
+        assert "legacy: action=`reply`" in content
+        assert "brain: status=`ok` primary=`reply`" in content
+        assert "`reply` {\"text\": \"shadow reply\"}" in content
+
+
+async def test_shadow_brain_failure_is_recorded_without_affecting_outcome():
+    with tempfile.TemporaryDirectory() as temp_dir:
+        path = os.path.join(temp_dir, "brain_shadow.md")
+        shadow_recorder = NotifyingShadowRecorder(path)
+        runtime, _ = runtime_for(
+            PlannerDecision(ActionType.NO_REPLY, "legacy silent", confidence=0.7),
+            shadow_brain=FakeShadowBrain(should_raise=True),
+            shadow_comparison_recorder=shadow_recorder,
+        )
+
+        outcome = await runtime.handle_message(
+            agent_input("ok"),
+            recent_messages=recent_message("ok"),
+            bot_state=BotState(),
+        )
+
+        assert outcome.kind == AgentOutcomeKind.NO_REPLY
+        await asyncio.wait_for(shadow_recorder.done.wait(), timeout=1.0)
+        with open(path, encoding="utf-8") as handle:
+            content = handle.read()
+        assert "brain: status=`error` primary=`error`" in content
+        assert "shadow exploded" in content
 
 
 async def test_runtime_does_not_search_when_disabled_or_ambient_only_mentioned():
@@ -804,6 +891,8 @@ def main():
     asyncio.run(test_runtime_records_traces_for_all_outcomes())
     asyncio.run(test_runtime_trace_includes_context_errors_and_jsonl_writer())
     asyncio.run(test_runtime_trace_recorder_failure_does_not_affect_outcome())
+    asyncio.run(test_runtime_records_shadow_comparison_markdown())
+    asyncio.run(test_shadow_brain_failure_is_recorded_without_affecting_outcome())
     asyncio.run(test_runtime_does_not_search_when_disabled_or_ambient_only_mentioned())
     asyncio.run(test_ai_chat_cog_uses_agent_runtime_for_normal_messages())
     asyncio.run(test_ai_chat_cog_boundary_cases_for_runtime())
