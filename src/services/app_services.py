@@ -9,6 +9,7 @@ from typing import Optional
 from config import Config
 from services.ai_engine import AIEngine
 from services.llm_client import LLMClient
+from services.chronicle_service import ChronicleRepository, ChronicleService
 from services.lore_service import LoreService
 from services.memory_recall import MemoryRecallService
 from services.memory_manager import get_memory_manager, MemoryManager
@@ -66,6 +67,7 @@ class AppServices:
     knowledge_service: KnowledgeService
     knowledge_candidate_service: KnowledgeCandidateService
     lore_service: LoreService
+    chronicle_service: ChronicleService
     image_describer: Optional[ImageDescriber]
     search_tool_service: SearchToolService
     agent_trace_reader: AgentTraceReader
@@ -80,6 +82,7 @@ class AppServices:
     async def setup_indexes(self) -> None:
         await self.knowledge_entries.setup_indexes()
         await self.knowledge_candidates.setup_indexes()
+        await self.chronicle_service.repository.setup_indexes()
 
 
 def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
@@ -129,6 +132,11 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         knowledge_service=knowledge_service,
         llm_client=llm_client,   # 用于可选的 LLM 批量验证（!lore_scan --llm）
     )
+    chronicle_repository = ChronicleRepository(mongo)
+    chronicle_service = ChronicleService(
+        repository=chronicle_repository,
+        llm_client=llm_client,
+    )
     search_tool_service = SearchToolService(
         searcher_factory,
         cache_seconds=cfg.search_action_cache_seconds,
@@ -137,6 +145,7 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         ContextBuilder(bot_name="菇菇"),
         memory_recall_service=memory_recall_service,
         knowledge_service=knowledge_service,
+        chronicle_service=chronicle_service,
         active_memory_recall=cfg.active_memory_recall,
         memory_recall_limit=cfg.memory_recall_limit,
     )
@@ -189,6 +198,7 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         knowledge_service=knowledge_service,
         knowledge_candidate_service=knowledge_candidate_service,
         lore_service=lore_service,
+        chronicle_service=chronicle_service,
         image_describer=image_describer,
         search_tool_service=search_tool_service,
         agent_trace_reader=agent_trace_reader,

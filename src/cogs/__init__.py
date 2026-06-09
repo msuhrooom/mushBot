@@ -13,6 +13,7 @@ from .voice_chat import VoiceChatCog
 from .daily_news import DailyNewsCog
 from .knowledge_admin import KnowledgeAdminCog
 from .agent_debug import AgentDebugCog
+from .chronicle import ChronicleCog
 from .lore import LoreCog
 
 async def register_cogs(bot: commands.Bot, cfg: Config, services: AppServices | None = None) -> None:
@@ -39,6 +40,11 @@ def _build_cogs(
         AgentDebugCog(bot, cfg, services=services),
         *(
             [DailyNewsCog(bot, cfg, services)]
+            if services is not None
+            else []
+        ),
+        *(
+            [ChronicleCog(bot, cfg, services)]
             if services is not None
             else []
         ),

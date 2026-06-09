@@ -81,6 +81,7 @@ class ConversationContext:
     # Additional context (for future use)
     memory_snippets: List[str] = field(default_factory=list)
     knowledge_snippets: List[str] = field(default_factory=list)  # Knowledge from database
+    chronicle_snippets: List[str] = field(default_factory=list)  # Notable server events
     expression_hints: List[str] = field(default_factory=list)
     
     def format_for_prompt(
@@ -151,7 +152,14 @@ class ConversationContext:
             for knowledge in self.knowledge_snippets[:3]:  # Max 3 knowledge items
                 lines.append(f"- {knowledge}")
             lines.append("")
-        
+
+        # Chronicle snippets (if any)
+        if self.chronicle_snippets:
+            lines.append("本群近期大事:")
+            for event in self.chronicle_snippets[:2]:  # Max 2 events
+                lines.append(f"- {event}")
+            lines.append("")
+
         # Expression hints (if any)
         if self.expression_hints:
             lines.append("表达方式参考（不要生硬使用）:")
