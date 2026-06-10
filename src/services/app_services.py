@@ -39,8 +39,10 @@ from chat.agent import (
     AgentRuntime,
     AgentTraceReader,
     AgentTraceRecorder,
+    BrainRuntime,
     BrainShadowComparisonRecorder,
 )
+from chat.agent.live_sinks import LiveBrainSink
 from chat.brain.planner import BrainPlanner
 from chat.context.context_builder import ContextBuilder
 from chat.knowledge.knowledge_searcher import KnowledgeSearcher
@@ -87,6 +89,7 @@ class AppServices:
     shadow_comparison_recorder: Optional[BrainShadowComparisonRecorder]
     agent_context_assembler: AgentContextAssembler
     agent_runtime: AgentRuntime
+    brain_runtime: BrainRuntime
 
     @property
     def auto_candidate_learning_enabled(self) -> bool:
@@ -192,6 +195,18 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         if cfg.brain_shadow_enabled
         else None
     )
+    # Phase 2：live tool-calling brain + 真实副作用 sink
+    brain_sink = LiveBrainSink(
+        followup_service=followup_service,
+        memory_manager=memory_manager,
+        followup_enabled=cfg.followup_enabled,
+    )
+    brain_runtime = BrainRuntime(
+        llm_client,
+        model=cfg.deepseek_model,
+        sink=brain_sink,
+        search_tool=search_tool_service if cfg.search_action_enabled else None,
+    )
     agent_runtime = AgentRuntime(
         context_assembler=agent_context_assembler,
         planner=brain_planner,
@@ -204,6 +219,8 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         trace_recorder=agent_trace_recorder,
         shadow_brain=shadow_brain,
         shadow_comparison_recorder=shadow_comparison_recorder,
+        brain_runtime=brain_runtime,
+        brain_mode=cfg.brain_mode,
         search_action_enabled=cfg.search_action_enabled,
         search_action_only_mentioned=cfg.search_action_only_mentioned,
     )
@@ -251,4 +268,5 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         shadow_comparison_recorder=shadow_comparison_recorder,
         agent_context_assembler=agent_context_assembler,
         agent_runtime=agent_runtime,
+        brain_runtime=brain_runtime,
     )

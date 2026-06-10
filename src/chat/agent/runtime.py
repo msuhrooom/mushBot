@@ -61,6 +61,7 @@ from chat.mood.mood_manager import MoodManager
 from chat.reaction.reaction_selector import ReactionSelector
 from chat.reply.reply_generator import ReplyGenerator, ReplyStyle
 from .brain import AgentBrain, BrainResult
+from .brain_runtime import BrainRuntime, LiveOutcome
 from .shadow_report import BrainShadowComparisonRecorder
 from .trace import AgentTrace, AgentTraceRecorder
 from services.ai_engine import AIEngine
@@ -148,6 +149,7 @@ class AgentInput:
     content: str
     guild_name: Optional[str] = None
     channel_name: Optional[str] = None
+    user_name: Optional[str] = None
     is_mentioned: bool = False
     has_image: bool = False
     has_link: bool = False
@@ -464,6 +466,8 @@ class AgentRuntime:
         trace_recorder: Optional[AgentTraceRecorder] = None,
         shadow_brain: Optional[AgentBrain] = None,
         shadow_comparison_recorder: Optional[BrainShadowComparisonRecorder] = None,
+        brain_runtime: Optional["BrainRuntime"] = None,
+        brain_mode: str = "shadow",
         search_action_enabled: bool = False,
         search_action_only_mentioned: bool = False,
         post_process_reply=None,
@@ -480,6 +484,9 @@ class AgentRuntime:
         self.trace_recorder = trace_recorder
         self.shadow_brain = shadow_brain
         self.shadow_comparison_recorder = shadow_comparison_recorder
+        # Phase 2：live 模式下由 brain_runtime 接管发送决策（取代 planner）
+        self.brain_runtime = brain_runtime
+        self.brain_mode = brain_mode
         self.search_action_enabled = search_action_enabled
         self.search_action_only_mentioned = search_action_only_mentioned
         # 允许外部传入 None，内部用恒等函数兜底，调用侧不需要 if/else
@@ -535,47 +542,44 @@ class AgentRuntime:
                 bot_state,
             )
 
-            # --- 阶段 2：Planner 决策 ---
-            # search_allowed 作为"本次是否允许搜索"的权威开关传给 planner，
-            # planner 内部不再有独立的 search_enabled 判断（已统一到这里）
-            planner_decision = await self.planner.decide_action(
-                context=agent_context.conversation,
-                is_mentioned=agent_input.is_mentioned,
-                fallback_enabled=True,
-                search_allowed=search_allowed,
-            )
-            # 转换为 agent 层内部 DTO，解耦 brain 层和 agent 层
-            decision = AgentDecision.from_planner(planner_decision)
-
-            # --- 阶段 3：根据决策执行动作 ---
-            if planner_decision.should_react():
-                # 只添加表情 reaction，不发文字，不需要延迟
-                outcome = self._handle_react(agent_input, decision)
-
-            elif planner_decision.should_reply() or planner_decision.should_search():
-                # 旁听消息（非 @ 触发）在真正回复前加入随机"思考延迟"，
-                # 模拟人类先看了一会儿才开口的行为，避免机器人感过强。
-                # @ 触发的消息不加延迟，用户需要即时响应。
-                if not agent_input.is_mentioned:
-                    lo, hi = self.ambient_reply_delay_range
-                    if hi > 0:  # hi == 0 时完全跳过（测试场景）
-                        delay = random.uniform(lo, hi)
-                        logger.debug("[THINKING] delay %.1fs before reply", delay)
-                        await asyncio.sleep(delay)
-
-                # typing_fn 激活 Discord "正在输入..." 指示器，让用户知道 Bot 在处理
+            if self.brain_mode == "live" and self.brain_runtime is not None:
+                # === Phase 2 live：brain 用工具决定并产出，取代 planner。 ===
+                # 副作用（followup/remember）在 brain 循环内执行；reply/react 仍由
+                # cog 经 _claim_reply 发送。typing 在 brain 思考期间激活。
                 async with _maybe_typing(typing_fn):
-                    if planner_decision.should_search() and search_allowed:
-                        # SEARCH 路径：先搜索，将结果作为额外知识注入，再生成回复
-                        outcome, search_result = await self._handle_search(
-                            agent_input, agent_context, decision
-                        )
-                    else:
-                        # REPLY 路径：直接根据现有上下文生成回复
-                        outcome = await self._handle_reply(agent_input, agent_context, decision)
+                    outcome, decision = await self._run_brain_live(
+                        agent_input, agent_context, search_allowed
+                    )
             else:
-                # NO_REPLY：planner 决定保持沉默
-                outcome = AgentOutcome.no_reply(decision)
+                # --- 阶段 2：Planner 决策（legacy/shadow）---
+                planner_decision = await self.planner.decide_action(
+                    context=agent_context.conversation,
+                    is_mentioned=agent_input.is_mentioned,
+                    fallback_enabled=True,
+                    search_allowed=search_allowed,
+                )
+                decision = AgentDecision.from_planner(planner_decision)
+
+                # --- 阶段 3：根据决策执行动作 ---
+                if planner_decision.should_react():
+                    outcome = self._handle_react(agent_input, decision)
+                elif planner_decision.should_reply() or planner_decision.should_search():
+                    # 旁听消息（非 @）回复前加随机"思考延迟"，@ 不加。
+                    if not agent_input.is_mentioned:
+                        lo, hi = self.ambient_reply_delay_range
+                        if hi > 0:
+                            delay = random.uniform(lo, hi)
+                            logger.debug("[THINKING] delay %.1fs before reply", delay)
+                            await asyncio.sleep(delay)
+                    async with _maybe_typing(typing_fn):
+                        if planner_decision.should_search() and search_allowed:
+                            outcome, search_result = await self._handle_search(
+                                agent_input, agent_context, decision
+                            )
+                        else:
+                            outcome = await self._handle_reply(agent_input, agent_context, decision)
+                else:
+                    outcome = AgentOutcome.no_reply(decision)
 
         except Exception as exc:
             # 顶层兜底：任何未预期异常都包装为 FAILED outcome，cog 层不会崩溃
@@ -591,7 +595,8 @@ class AgentRuntime:
                 legacy_trace = self._record_trace(
                     agent_input, bot_state, agent_context, decision, search_result, outcome
                 )
-                if legacy_trace and agent_context:
+                # live 模式 brain 已是主控，无需再跑影子对比（避免 brain-vs-brain）
+                if legacy_trace and agent_context and self.brain_mode != "live":
                     self._schedule_shadow_comparison(
                         agent_input,
                         agent_context,
@@ -599,6 +604,41 @@ class AgentRuntime:
                     )
 
         return outcome
+
+    async def _run_brain_live(
+        self,
+        agent_input: AgentInput,
+        agent_context: AgentContext,
+        search_allowed: bool,
+    ) -> tuple[AgentOutcome, AgentDecision]:
+        """Phase 2 live：跑 brain_runtime 循环，把 LiveOutcome 转成 AgentOutcome。
+
+        brain 内部已执行副作用（followup/remember）；这里只把"要发什么"转成 cog 认识的
+        AgentOutcome（cog 再经 _claim_reply 发送）。同时合成一个 AgentDecision 供 trace。
+        """
+        live = await self.brain_runtime.run(
+            agent_input, agent_context, search_allowed=search_allowed
+        )
+        return self._live_to_outcome(live)
+
+    @staticmethod
+    def _live_to_outcome(live: LiveOutcome) -> tuple[AgentOutcome, AgentDecision]:
+        effects = ",".join(e.type for e in live.side_effects)
+        if live.kind == "reply" and live.reply_text:
+            action, kind = ActionType.REPLY, AgentOutcomeKind.REPLY
+            outcome = AgentOutcome(kind=kind, reply_text=live.reply_text, should_send=True)
+        elif live.kind == "react" and live.reaction:
+            action, kind = ActionType.REACT, AgentOutcomeKind.REACT
+            outcome = AgentOutcome(kind=kind, reaction=live.reaction, should_send=True)
+        else:
+            action = ActionType.NO_REPLY
+            outcome = AgentOutcome.no_reply()
+        reasoning = f"brain live ({live.rounds}轮)" + (f" +{effects}" if effects else "")
+        if live.status != "ok":
+            reasoning += f" [error: {live.error}]"
+        decision = AgentDecision(action=action, reasoning=reasoning, confidence=1.0)
+        outcome.decision = decision
+        return outcome, decision
 
     # ------------------------------------------------------------------
     # 内部辅助方法
