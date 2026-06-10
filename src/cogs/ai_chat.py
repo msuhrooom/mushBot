@@ -49,6 +49,10 @@ class AIChatCog(commands.Cog):
         self.agent_runtime: AgentRuntime | None = services.agent_runtime if services else None
         if self.agent_runtime:
             self.agent_runtime.post_process_reply = self._post_process_reply
+        self.brain_mode = getattr(cfg, "brain_mode", "shadow")
+        # 注意：故意不把 legacy 的 _post_process_reply 接到 brain——它会硬截断到 25 字，
+        # 会毁掉 brain 想要的较长回复（被追问时的硬核解释、复读+卖萌）。
+        # brain 自己已在循环内去 emoji，短不短交给人设把控。
         self.image_describer = services.image_describer if services else None
         self.followup_service = getattr(services, "followup_service", None) if services else None
         self.followup_enabled = getattr(cfg, "followup_enabled", False) and self.followup_service is not None
@@ -118,8 +122,9 @@ class AIChatCog(commands.Cog):
             asyncio.create_task(self._enrich_record_with_lore(message, context_key))
 
         # 后台检测"将来要回访的事"（待会去超市 / 明天考试…），命中则排程；
-        # 走旁路、不影响下面的回复决策，所以菇菇可以本条沉默但暗暗记下回访
-        if self.followup_enabled and self.followup_service:
+        # 走旁路、不影响下面的回复决策，所以菇菇可以本条沉默但暗暗记下回访。
+        # live 模式下该检测已并入 brain 的 schedule_followup 工具，这里不再并行跑。
+        if self.followup_enabled and self.followup_service and self.brain_mode != "live":
             asyncio.create_task(self._maybe_schedule_followup(message))
 
         # 检查是否 @ bot
@@ -182,6 +187,7 @@ class AIChatCog(commands.Cog):
             content=content,
             guild_name=message.guild.name if message.guild else None,
             channel_name=message.channel.name if hasattr(message.channel, 'name') else None,
+            user_name=message.author.display_name,
             is_mentioned=is_mentioned,
             has_image=has_image,
             has_link=has_link,

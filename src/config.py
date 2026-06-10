@@ -46,6 +46,7 @@ class Config:
     reply_cooldown_seconds: int = 45         # 同频道两次"插话"回复的最小间隔（@ 不受限），越大越少话
     brain_shadow_enabled: bool = True        # Phase 1：是否运行新 Brain 影子模式
     brain_shadow_comparison_path: str = ""   # 影子对比 markdown 路径；空则使用 data_dir
+    brain_mode: str = "shadow"               # legacy | shadow | live：谁来控制发送（live=新 Brain 接管）
     # 自发心跳（Phase 0：空转只打日志）
     heartbeat_enabled: bool = True           # 是否开启自发心跳循环
     heartbeat_dry_run: bool = True           # True=只打日志不真发（Phase 0）
@@ -186,6 +187,9 @@ def load_config() -> Config:
         "on",
     }
     brain_shadow_comparison_path = os.getenv("BRAIN_SHADOW_COMPARISON_PATH", "").strip()
+    brain_mode = os.getenv("BRAIN_MODE", "shadow").strip().lower()
+    if brain_mode not in {"legacy", "shadow", "live"}:
+        brain_mode = "shadow"
 
     def _flag(name: str, default: str = "true") -> bool:
         return os.getenv(name, default).lower() in {"1", "true", "yes", "on"}
@@ -238,6 +242,7 @@ def load_config() -> Config:
         reply_cooldown_seconds=max(0, reply_cooldown_seconds),
         brain_shadow_enabled=brain_shadow_enabled,
         brain_shadow_comparison_path=brain_shadow_comparison_path,
+        brain_mode=brain_mode,
         heartbeat_enabled=heartbeat_enabled,
         heartbeat_dry_run=heartbeat_dry_run,
         heartbeat_interval_minutes=max(1, heartbeat_interval_minutes),

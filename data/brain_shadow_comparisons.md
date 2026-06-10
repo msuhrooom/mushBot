@@ -1988,3 +1988,2813 @@ Legacy pipeline still controls all sends. Brain output is shadow-only.
   - `stay_silent` {"reason": "深夜闲聊，在讨论租房和个人社交偏好，不需要我插话"}
 
 ---
+## 2026-06-09T22:29:30.518715Z `ambient`
+
+- trace: `cb805c823dfc425e8cfc2723bc343023`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 虽然是3b2b需要合租
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1595ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "ambient 闲聊，Robin 和 misumi 在聊租房细节，不需要我插话"}
+
+---
+## 2026-06-09T22:29:37.718719Z `ambient`
+
+- trace: `f188cf0b1bb74635bb671ed7b8e3cba5`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 但是他们家已经有舞萌手台了！
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1208ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "😯"}
+
+---
+## 2026-06-09T22:29:40.431997Z `ambient`
+
+- trace: `35e27803bcbd401f9fd0e9de76797cc9`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: ~~这很难不比杀了我还难受~~
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1502ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊租房和舞萌手台，misumi在吐槽，不需要我插话"}
+
+---
+## 2026-06-09T22:29:48.750297Z `ambient`
+
+- trace: `470ea88014ce4c88812f15fe5f4cea5c`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 而且目前在闲置！
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`tool_only` latency=`1832ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "misumi 打算提前一个月买舞萌手台，现在 Robin 说合租屋有闲置手台，看看 misumi 会不会心动或改变计划", "delay_bucket": "tomorrow", "immediate_ack": "闲置的舞萌手台在召唤你诶"}
+
+---
+## 2026-06-09T22:30:08.058919Z `ambient`
+
+- trace: `ee9aa9eadd18427284403aaac3fc3720`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: (empty)
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1457ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，话题围绕合租和手台，不需要我插话"}
+
+---
+## 2026-06-09T22:30:30.124095Z `ambient`
+
+- trace: `75002e90c2504cb480d93a86defff3a0`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 想玩的话估计你可以很自由的玩！
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1296ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊合租和手台，不是找我说话，不需要插话"}
+
+---
+## 2026-06-09T22:30:35.532309Z `ambient`
+
+- trace: `e506227a14044308b780d29be319fb5e`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 以及
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1320ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "Robin!!的\"以及\"后面没内容，像是话没说完或断句，不需要插话"}
+
+---
+## 2026-06-09T22:30:50.393753Z `ambient`
+
+- trace: `2b9fcfcd84794a928aae50976f9d84c8`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: misumi你往好了想
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1612ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "ambient消息，SANPUKO在安慰misumi，不需要我插话"}
+
+---
+## 2026-06-09T22:30:54.323235Z `ambient`
+
+- trace: `b6fd045be18e4da6bd7eaf18c8ade384`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 闲置是原因是他自己的电脑不知道为什么没办法当主机
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1509ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，在聊别人的事，不需要我插话"}
+
+---
+## 2026-06-09T22:30:55.006115Z `ambient`
+
+- trace: `d5771d34292040c986c38d1d99e9ccf5`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 万一新朋友是好人呢！
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1548ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，群友在聊合租和游戏，不需要我插话"}
+
+---
+## 2026-06-09T22:30:58.588287Z `ambient`
+
+- trace: `08631aca218640d3a41edc9e0bedc365`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我一问
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1429ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，Robin在说自己的事，不需要我插话"}
+
+---
+## 2026-06-09T22:31:10.755029Z `ambient`
+
+- trace: `52d37e43391d4edeaaaefcf2e87acaa3`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: oh
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1184ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "只是普通闲聊中的一声\"oh\"，不需要插话"}
+
+---
+## 2026-06-09T22:31:13.759739Z `ambient`
+
+- trace: `6b841a97bd754c1194af75a58aa2456e`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 好熟悉的问题
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1189ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "ambient触发，misumi只是感叹一句，不需要插话"}
+
+---
+## 2026-06-09T22:31:18.797971Z `ambient`
+
+- trace: `a307fd23fa964502b0f23431bd16d564`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: https://cdn.discordapp.com/attachments/1448745927488831691/1496920348266856518/daidai_dyrox.gif
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1258ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "👀"}
+
+---
+## 2026-06-09T22:31:26.992847Z `ambient`
+
+- trace: `ff4680a6152c4f8db509edf37a3b07c9`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 是延迟问题吗…
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1367ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊技术问题，没有明确cue我，不需要插话"}
+
+---
+## 2026-06-09T22:31:34.744300Z `ambient`
+
+- trace: `6fcd11031a81469698774aed3fa84d7b`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 然后结果dyrox已经去技术支援过两次了，
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1614ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊dyrox的技术支援经历，属于普通闲聊，不需要我插话"}
+
+---
+## 2026-06-09T22:31:34.875284Z `ambient`
+
+- trace: `9d5d77e749ce4e289c8d802843500274`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: <:daidai_yuzu:1484734179592765550> <:daidai_dyrox:1484734105697517578>
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1284ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊技术问题和表情包，不需要我插话"}
+
+---
+## 2026-06-09T22:31:38.681194Z `ambient`
+
+- trace: `0f80a829052a4ea99fd7265fd58af323`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: oh
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1732ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "普通闲聊，没有需要我插话的点"}
+
+---
+## 2026-06-09T22:31:39.442372Z `ambient`
+
+- trace: `3b70202f9d2049219b1a3240f90981b7`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 原来呆呆去过了？！
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1341ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "😮"}
+
+---
+## 2026-06-09T22:31:41.238952Z `ambient`
+
+- trace: `d125d66f05f440858b6414f8d96ad81c`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 认识吗
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1307ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊技术支援话题，我不了解上下文，没必要插话"}
+
+---
+## 2026-06-09T22:31:44.476413Z `ambient`
+
+- trace: `9c9c21257dca4fd28ae20e40449e14a4`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 诶
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1467ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "只是\"诶\"，不需要插话"}
+
+---
+## 2026-06-09T22:31:46.614156Z `ambient`
+
+- trace: `e8c8e77898ed47508b1efa9c334e6694`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 不会是那个牛牛吧
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1355ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊内部梗，不清楚牛牛是谁，不插话"}
+
+---
+## 2026-06-09T22:31:47.019495Z `ambient`
+
+- trace: `bd80e0aa544c4d56b0b4cd4102e7b4f1`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 吃过饭吧
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1369ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，没有需要我插话的点"}
+
+---
+## 2026-06-09T22:31:54.388545Z `ambient`
+
+- trace: `cc66a60717394a32beb7967c32d04892`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 和出逃的那位同学
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1319ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊不认识的人和事，没有需要我插话的点"}
+
+---
+## 2026-06-09T22:31:59.112315Z `ambient`
+
+- trace: `7a39b2097817424995fe0f5a79cf11ba`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我认识的是除了大牛的那个
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1493ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊认不认识某个人的事，和我无关，不需要插话"}
+
+---
+## 2026-06-09T22:32:02.172226Z `ambient`
+
+- trace: `de7eeb6d880d4ec29e72dd54f7fe90a2`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 同学
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1316ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊认不认识某个同学，与我无关，不需要插话"}
+
+---
+## 2026-06-09T22:32:07.856347Z `ambient`
+
+- trace: `e06bd7f4817f40d9b5041f225afb7541`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: rocky吗
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1685ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "他们在聊认不认识某个叫rocky的人，是群友间闲聊，不需要我插话"}
+
+---
+## 2026-06-09T22:32:11.697440Z `ambient`
+
+- trace: `b0a182385f7746a39f32f77402db0898`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: ？！
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1667ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊认不认识谁，只是发了个？！，没点名叫我，不需要插话"}
+
+---
+## 2026-06-09T22:32:19.186582Z `ambient`
+
+- trace: `46c4bf8274ed41329abab0a058e5a14e`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 是我想的rocky
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1429ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "👀"}
+
+---
+## 2026-06-09T22:32:19.998144Z `ambient`
+
+- trace: `092bcf360955407fae9f6405949893fe`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 吗
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1501ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "只是一个\"吗\"，没有实质内容需要回应"}
+
+---
+## 2026-06-09T22:32:23.483262Z `ambient`
+
+- trace: `1d26ddb1b9be455b868956471a0f2f84`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 不是吧
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1345ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊不认识的人和事，没有插话点"}
+
+---
+## 2026-06-09T22:32:32.589177Z `ambient`
+
+- trace: `7f7df30e86a7458db967abe59cc9343b`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我说一个酷似魔法zc目录的
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1490ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊认人话题，没cue我，不需要插话"}
+
+---
+## 2026-06-09T22:32:41.021402Z `ambient`
+
+- trace: `64122d9de84745428ff522497c798f91`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 不知道啊！
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1468ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊不认识的人名，插不上话"}
+
+---
+## 2026-06-09T22:32:45.898316Z `ambient`
+
+- trace: `ff18d75133ff464f944d8ca8c58cf72b`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 大家在说什么
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1161ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "他们在聊一个我不认识的人，插不上话"}
+
+---
+## 2026-06-09T22:32:48.712233Z `ambient`
+
+- trace: `7a6cf486253041dd934d1ed6a11d45c1`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: https://cdn.discordapp.com/attachments/1511194687459950632/1513301572669411368/chinatsu_scared.gif
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1287ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "😨"}
+
+---
+## 2026-06-09T22:32:55.321641Z `ambient`
+
+- trace: `5ef1b567324b4145aed6f154c3634b61`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 就是是他在音游群里发的合租广告来着
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1544ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊认人环节，不需要我插话"}
+
+---
+## 2026-06-09T22:33:02.081747Z `ambient`
+
+- trace: `74cf60e03ba6458c83d1efad9e32f3bc`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我就是从那里看到的（）
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1426ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "ambient 闲聊接梗，不需要我插话"}
+
+---
+## 2026-06-09T22:33:22.684024Z `ambient`
+
+- trace: `5315396ae4f24d5b9215ace4811f1a32`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 小林吗
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1495ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "在聊一个我不清楚的旧话题，没必要插话"}
+
+---
+## 2026-06-09T22:33:31.934307Z `ambient`
+
+- trace: `11e8a6528c404c43becb438d75f2584c`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 哦是那个叫做小林的人吗
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1381ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "ambient闲聊，群友在聊不认识的人，不需要插话"}
+
+---
+## 2026-06-09T22:33:34.826740Z `ambient`
+
+- trace: `2dced06c881f4afc9b20736c62f754d6`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 呆呆出现了？！
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`reply` latency=`1497ms`
+- match: `no`
+- brain effects:
+  - `reply` {"text": "诶？！呆呆？！真的假的 好久没见了"}
+
+---
+## 2026-06-09T22:33:36.452717Z `ambient`
+
+- trace: `dddfd3dbec434b2e81a335c0354b3e29`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: hi
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`855ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "👋"}
+
+---
+## 2026-06-09T22:33:36.669942Z `ambient`
+
+- trace: `316dac145a07475985e09580065bac3b`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 卧槽
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1089ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "👀"}
+
+---
+## 2026-06-09T22:33:40.617895Z `ambient`
+
+- trace: `bb9bd1bc3da348ab8c016e1132885935`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 呆呆有无
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1287ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "👀"}
+
+---
+## 2026-06-09T22:33:44.120063Z `ambient`
+
+- trace: `15e210b95a1a466c914a3e1c813912d0`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: insider information
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1356ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "ambient触发，群聊在聊合租话题，没有直接cue我，不需要插话"}
+
+---
+## 2026-06-09T22:33:47.100017Z `ambient`
+
+- trace: `a4edbee807744da18b971549bdc39afb`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: (empty)
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1466ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，没有需要我插话或跟进的内容"}
+
+---
+## 2026-06-09T22:33:52.043566Z `ambient`
+
+- trace: `851a3e090c8540da93588cd8a7e496cd`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: hi
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1415ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "👋"}
+
+---
+## 2026-06-09T22:33:57.479231Z `ambient`
+
+- trace: `69623af4c1114c4495f9b1a9ec822cd2`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: uh oh发截图自动开盒了
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1077ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "😨"}
+
+---
+## 2026-06-09T22:33:58.046898Z `ambient`
+
+- trace: `c79e70eae9f149dc87ec3b7d415f5899`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 就，那个手台状况
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1457ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "没点名菇菇，话题在聊手台状况但信息不足，不需要插话"}
+
+---
+## 2026-06-09T22:34:06.883029Z `ambient`
+
+- trace: `32bd518416814f9c9784688ba6236264`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 哦
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1146ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "只是群友说了个\"哦\"，没有需要回应或跟进的内容"}
+
+---
+## 2026-06-09T22:34:18.409813Z `ambient`
+
+- trace: `c064883fe7934b8bb5f66774db4197bc`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 内幕消息！！！
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1355ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊内幕消息但没点名菇菇，ambient场景不需要插话"}
+
+---
+## 2026-06-09T22:34:22.467039Z `ambient`
+
+- trace: `4ec14bd279e246998d0c6d8b08ade023`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 那个一号键还是我的
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1768ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊手台按键归属，没叫我，不插话"}
+
+---
+## 2026-06-09T22:34:23.754196Z `ambient`
+
+- trace: `2716a21cad53414cb2db9de4fac13c5a`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: <:daidai_dyrox:1484734105697517578>
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1276ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "只是发了个表情，不需要回应"}
+
+---
+## 2026-06-09T22:34:24.526838Z `ambient`
+
+- trace: `4e68613e06c5424690d6884115a701e8`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 笑死我了
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1445ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "Dyrox在自嘲接梗，不需要我插话"}
+
+---
+## 2026-06-09T22:34:27.477425Z `ambient`
+
+- trace: `68b04a72e9804eafbf973c559cd3c65c`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: <:daidai_yuzu:1484734179592765550>
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1984ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊手台内幕消息，没cue我，不用插话"}
+
+---
+## 2026-06-09T22:34:36.772765Z `ambient`
+
+- trace: `cadba56c79a24644a050964a378eda79`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 额就是大铁盒adx
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1587ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊手台和adx，不需要我插话"}
+
+---
+## 2026-06-09T22:34:41.695005Z `ambient`
+
+- trace: `0579cd47361a4f7e81f16bd2460997bd`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我有外幕消息是他们家需要爬三层楼感觉有点累累的
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1516ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "😮"}
+  - `remember` {"kind": "lore", "summary": "Robin!!说那家房子要爬三层楼，觉得累累的"}
+
+---
+## 2026-06-09T22:34:49.240401Z `ambient`
+
+- trace: `219851d6a0e64f4eb86ad97be0aea205`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 非磨砂屏
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1246ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊手台设备细节，没cue我，不需要插话"}
+
+---
+## 2026-06-09T22:34:50.270497Z `ambient`
+
+- trace: `6678bc8c5d6b4dd5865c32f6cbded31a`
+- guild/channel: `misumi uwa` / `#general`
+- input: 算内部消息吗
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 我不清楚rocky和小林是谁，也不了解他们之间的矛盾背景，缺乏足够context，贸然回复可能显得尴尬或接不上话。
+- brain: status=`ok` primary=`no_reply` latency=`1564ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊内部八卦，菇菇不清楚背景，不插话"}
+
+---
+## 2026-06-09T22:34:52.210318Z `ambient`
+
+- trace: `9e75d0d154fd45778240bc7118b4539b`
+- guild/channel: `misumi uwa` / `#general`
+- input: https://cdn.discordapp.com/attachments/1511194687459950632/1513301572669411368/chinatsu_scared.gif
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 最新消息是SANPUKO在分享内部消息和一张表情图，话题涉及我不了解的rocky和小林之间的矛盾背景，缺乏足够context去理解，贸然回复可能尴尬或接不上话。
+- brain: status=`ok` primary=`no_reply` latency=`1449ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜群聊内部八卦，没被cue到，不插话"}
+
+---
+## 2026-06-09T22:34:57.258903Z `ambient`
+
+- trace: `661250a1e8624f28bd363ae7befe519b`
+- guild/channel: `misumi uwa` / `#general`
+- input: 这样
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 最新消息是misumi的简单确认'这样'，内容太短且没有实质回复价值，属于无意义的确认性回复，不应参与。
+- brain: status=`ok` primary=`no_reply` latency=`1207ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "ambient message, just acknowledging, no need to chime in"}
+
+---
+## 2026-06-09T22:35:00.347540Z `ambient`
+
+- trace: `3165d6cd54ee4c04a815c9d3d067cf5d`
+- guild/channel: `misumi uwa` / `#general`
+- input: 我其实都不记得了
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 最新消息是misumi说'这样，我其实都不记得了'，是对SANPUKO之前内部消息话题的简单回应，内容太短且没有实质信息，也没有@我或邀请我参与，回复会显得尴尬或接不上话。
+- brain: status=`ok` primary=`no_reply` latency=`1428ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "ambient chat about old drama, no need to jump in"}
+
+---
+## 2026-06-09T22:35:01.989775Z `ambient`
+
+- trace: `a91225c2c5654161911a4c23c613224f`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 他们当时把舞萌搬上去也挺牛逼的
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1576ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🤣"}
+
+---
+## 2026-06-09T22:35:05.264907Z `ambient`
+
+- trace: `5244c60b93874c46a925771401230b40`
+- guild/channel: `misumi uwa` / `#general`
+- input: 我只记得上次吃饭的时候
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 最新消息只有半句话'我只记得上次吃饭的时候'，内容不完整，缺少关键context，无法理解完整意思，回复可能显得尴尬或答非所问。
+- brain: status=`ok` primary=`no_reply` latency=`1546ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "misumi只是随口说记不太清了，没有需要我回应或跟进的具体内容"}
+
+---
+## 2026-06-09T22:35:06.372091Z `ambient`
+
+- trace: `406ac141142541048f7c238f38a1a80b`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我靠对哦
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1384ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊街机搬运话题，只是随口感叹，不需要插话"}
+
+---
+## 2026-06-09T22:35:09.853305Z `ambient`
+
+- trace: `c6e092035e294ec78e653f67856fc5cc`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我可以发一下照片其实
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1285ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "👀"}
+
+---
+## 2026-06-09T22:35:10.055235Z `ambient`
+
+- trace: `169b3450ed634477abc93b0feb759bff`
+- guild/channel: `misumi uwa` / `#general`
+- input: 好像听到一点点！
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 最新消息是misumi说'好像听到一点点'，这是对之前内部消息话题的模糊回应，缺乏具体内容和明确指向，我无法确定具体在讨论什么，回复可能显得尴尬或接不上话。
+- brain: status=`ok` primary=`no_reply` latency=`1388ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊八卦，没必要插话"}
+
+---
+## 2026-06-09T22:35:13.559813Z `ambient`
+
+- trace: `c7d88a5e183f4e748b0b1ed5cf6da4a8`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我当时拍了
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1380ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "📸"}
+
+---
+## 2026-06-09T22:35:16.276673Z `ambient`
+
+- trace: `e4dea4469bcd416a9c9fe265ab23258c`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 神力啊
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1378ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🤯"}
+
+---
+## 2026-06-09T22:35:30.736548Z `ambient`
+
+- trace: `006ceff7521543c69729c925b5ebe9ea`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 主要是好奇这个
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1598ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "ambient 闲聊，没有需要我插话的点"}
+
+---
+## 2026-06-09T22:35:37.031199Z `ambient`
+
+- trace: `c6b92fb274e844b287d3d61619f90ae0`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我也好奇
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1697ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "大家聊搬街机，我只是好奇但没被问到，不用插话"}
+
+---
+## 2026-06-09T22:35:42.851133Z `ambient`
+
+- trace: `3a300441c87d414d8f311f617f60dcc2`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 呆呆去的时候有这个事儿么
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1707ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "他们在聊一个具体地点的事，我没去过也不了解，不插话"}
+
+---
+## 2026-06-09T22:35:43.258352Z `ambient`
+
+- trace: `5dafd827af8343c8bb0d2741c3852c3f`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 笔记本
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1272ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊笔记本相关话题，没有明确cue我，不需要插话"}
+
+---
+## 2026-06-09T22:35:43.346630Z `ambient`
+
+- trace: `ab0a5f9c28fb464291cd670caffc666f`
+- guild/channel: `misumi uwa` / `#general`
+- input: 不知道啊！
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 最新消息只有'不知道啊！'，内容太简单，没有实质回复价值，且话题涉及内部矛盾细节我不了解，不适合参与。
+- brain: status=`ok` primary=`no_reply` latency=`1491ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊旧八卦，没有明确需要我插话的点"}
+
+---
+## 2026-06-09T22:35:45.255812Z `ambient`
+
+- trace: `e406f6ab03c845e0bbcf59088f4e8e62`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 是的
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1192ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "纯确认性回复，无需插话"}
+
+---
+## 2026-06-09T22:35:46.497725Z `ambient`
+
+- trace: `034a2643d08d47a9a801dc88f3833013`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: oh
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1471ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "只是oh，闲聊中，没必要插话"}
+
+---
+## 2026-06-09T22:35:47.951539Z `ambient`
+
+- trace: `ed6dfd8195d341ddb92532b44d5cb983`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 没有主机么
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1541ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊照片和笔记本相关话题，没有需要我插话的点"}
+
+---
+## 2026-06-09T22:35:49.434395Z `ambient`
+
+- trace: `7d1205bc49034b5d9f3936954546a446`
+- guild/channel: `misumi uwa` / `#general`
+- input: 感觉只能自己认识了才知道了
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 最新消息是SANPUKO说'感觉只能自己认识了才知道了'，这是对之前内部消息讨论的收尾感叹，没有明确@我或提问，且话题涉及我不了解的群内人际关系细节，回复可能显得尴尬或接不上话。
+- brain: status=`ok` primary=`no_reply` latency=`1478ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊内部八卦，没我插话的必要"}
+
+---
+## 2026-06-09T22:35:51.054970Z `ambient`
+
+- trace: `240fc280b2f24464959323326a4a69ca`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: +奇怪延迟
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1311ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊延迟话题，没必要插话"}
+
+---
+## 2026-06-09T22:35:53.973123Z `ambient`
+
+- trace: `9979bb4f47e64f21adb16b8ca878afd1`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 根本玩不了
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1503ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊抱怨游戏卡顿，不需要插话"}
+
+---
+## 2026-06-09T22:35:55.242075Z `ambient`
+
+- trace: `34ef3c7701dc4ebb93b775b814c19e42`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: sad
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1736ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊游戏延迟问题，sad是misumi的回应，不是需要我插话的场景"}
+
+---
+## 2026-06-09T22:35:58.708970Z `ambient`
+
+- trace: `062d077de93e43e2bac611f8bf39724f`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 那很伤心了
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1474ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "😢"}
+
+---
+## 2026-06-09T22:36:09.777605Z `ambient`
+
+- trace: `206de623b9f747f4a6f1c735d5d04658`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 想买。。。mml。。。
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1818ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🛒"}
+  - `schedule_followup` {"note": "问问 misumi mml 买了没", "delay_bucket": "tomorrow", "immediate_ack": "买买买！"}
+
+---
+## 2026-06-09T22:36:09.884256Z `ambient`
+
+- trace: `a1cc36cf0afe41c2be25998b6dfa761f`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 欸当舞萌主机需要是台式机是吗
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`reply` latency=`1422ms`
+- match: `no`
+- brain effects:
+  - `reply` {"text": "对，舞萌DX是台式机专用，笔记本带不动的"}
+
+---
+## 2026-06-09T22:36:20.495236Z `ambient`
+
+- trace: `4d49d37270204634b6ed4d95ff748d97`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 舞萌主机需要一些小众变态要求
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`reply` latency=`1532ms`
+- match: `no`
+- brain effects:
+  - `reply` {"text": "笑死 什么小众变态要求 细说"}
+
+---
+## 2026-06-09T22:36:21.862055Z `ambient`
+
+- trace: `2e2c94b733844998bcfb2171a8301856`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我说mml很顶级了
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1699ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🎶"}
+  - `remember` {"kind": "knowledge", "summary": "Dyrox说mml很顶级"}
+
+---
+## 2026-06-09T22:36:26.298014Z `ambient`
+
+- trace: `4d75ae4555e6476d9475c5645016b25d`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 还真是…
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1638ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊主机配置，只是随口附和，不需要我插话"}
+
+---
+## 2026-06-09T22:36:35.381396Z `ambient`
+
+- trace: `bc987f41bc2a44ba84c7a4024ff36d14`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 说到这个又有伤心事儿
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`reply` latency=`1558ms`
+- match: `no`
+- brain effects:
+  - `reply` {"text": "🥲 什么伤心事 说说"}
+
+---
+## 2026-06-09T22:36:39.634112Z `ambient`
+
+- trace: `78702c0682eb46f1be0f20500736a638`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 就，如果需要玩得开心
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1567ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，话题偏个人感慨，不需要我插话"}
+
+---
+## 2026-06-09T22:36:44.598410Z `ambient`
+
+- trace: `4b331952d89b4056b79065926b12ef71`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我们家莫名出来多出来一个需要出二手的主机…
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`reply` latency=`1832ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🍄"}
+  - `reply` {"text": "二手主机！什么配置什么价，我帮你问问有没有人要"}
+
+---
+## 2026-06-09T22:36:47.888826Z `ambient`
+
+- trace: `9b40089e53c642f5b7d82cadba1be3a6`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 了猫
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1277ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，没有需要我插话的点"}
+
+---
+## 2026-06-09T22:36:50.262577Z `ambient`
+
+- trace: `6eda4c594d0d4803b0641ace1b116d6c`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 你需要一个带 7.1 板载声卡的主板
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`tool_only` latency=`1762ms`
+- match: `no`
+- brain effects:
+  - `remember` {"kind": "knowledge", "summary": "misumi 提到舞萌主机需要带 7.1 板载声卡的主板"}
+  - `stay_silent` {"reason": "ambient 消息，不需要我插话"}
+
+---
+## 2026-06-09T22:36:55.632423Z `ambient`
+
+- trace: `41cae8c427ed410c8128451e0e32fd37`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: ***而且这个声卡不能太好***
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1364ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜硬件闲聊，不需要我插话"}
+
+---
+## 2026-06-09T22:37:03.070878Z `ambient`
+
+- trace: `fca12a2284b04a92ace6229fc66966f6`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 对，**不能太好**
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1258ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜硬件闲聊，不需要我插话"}
+
+---
+## 2026-06-09T22:37:05.478196Z `ambient`
+
+- trace: `b434c6bbe5ed4025b0f79ecbc391e6f6`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: wtf why
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1685ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "ambient chat about audio hardware, no need to jump in"}
+
+---
+## 2026-06-09T22:37:34.785296Z `ambient`
+
+- trace: `caead99aa669409f8a2ff3d68c36ef25`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 因为所谓的高端板载声卡会走 usb，然后延迟直接变成一坨大的史
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1126ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🤯"}
+
+---
+## 2026-06-09T22:37:41.860249Z `ambient`
+
+- trace: `07daff5383fc4985b70c9274e2d7b669`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: https://cdn.discordapp.com/attachments/1459242558700916800/1483092203680301268/6F09CBED458F5BA7DCEE5526E72FC306.gif
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1396ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🤔"}
+
+---
+## 2026-06-09T22:37:47.355234Z `ambient`
+
+- trace: `09f90318dfce4a93b66dad7f73b3a385`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 猫摇头
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1301ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "😹"}
+
+---
+## 2026-06-09T22:38:13.773631Z `ambient`
+
+- trace: `67b5216d79e846d0a9b0ccaba9efba5a`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 感觉下次来可以继续玩玩那个 asio bridge
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`2101ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "misumi 说下次来可以继续玩 asio bridge，回访看看玩得怎么样", "delay_bucket": "next_week", "immediate_ack": "asio bridge 确实好玩 🎸"}
+  - `react` {"emoji": "🎸"}
+
+---
+## 2026-06-09T22:38:18.899623Z `ambient`
+
+- trace: `8a4e474ea71d42889655c85fa94262b5`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: https://cdn.discordapp.com/attachments/1478914344015233095/1506761410884010105/daidai_yuzu.gif
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1212ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🍊"}
+
+---
+## 2026-06-09T22:38:37.133958Z `ambient`
+
+- trace: `1eef3b13b18e46ae9fd6ff3090bd76dc`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: (empty)
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1631ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜硬件闲聊，没有明确需要我回应或记住的内容"}
+
+---
+## 2026-06-09T22:38:42.868923Z `ambient`
+
+- trace: `2b3110c0768946a8968b05832e87a677`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 笑死我了我们当时还拍了个照
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1221ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "😂"}
+
+---
+## 2026-06-09T22:38:44.711517Z `ambient`
+
+- trace: `16b5ac616488434a8712c71770ff3c0a`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 卧槽
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1426ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🤯"}
+
+---
+## 2026-06-09T22:38:45.824316Z `ambient`
+
+- trace: `326ccb75518a43dca50fd834bd7d2255`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 呆呆
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1021ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "😊"}
+
+---
+## 2026-06-09T22:38:51.700080Z `ambient`
+
+- trace: `298bb300e30041c5b666cffdb3ed7272`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: <:daidai_dyrox:1484734105697517578>
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1290ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🤣"}
+
+---
+## 2026-06-09T22:38:52.971053Z `ambient`
+
+- trace: `fc101b1d1a1d4ab394bfd2e99bd329eb`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: hi
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1350ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "👋"}
+
+---
+## 2026-06-09T22:38:56.131388Z `ambient`
+
+- trace: `41ef04390bd34bd0bb10b92f0e695a40`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: <:daidai_dyrox:1484734105697517578>
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1487ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "大家在玩表情包互动，没什么需要插话的"}
+
+---
+## 2026-06-09T22:38:58.886316Z `ambient`
+
+- trace: `b5cb3e304ad746d0926cc09d6044e91a`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 卧槽还有隔音板
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1314ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🤩"}
+
+---
+## 2026-06-09T22:39:19.161996Z `ambient`
+
+- trace: `7cdbaacb89f44c6f9c1d53dcad0325bd`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 这是隔寝室门的么
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1561ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "他们在聊照片里的隔音板，普通闲聊，不需要插话"}
+
+---
+## 2026-06-09T22:39:21.272002Z `ambient`
+
+- trace: `34b0170727024928af62484086b64883`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 对
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1141ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "普通闲聊确认，不需要插话"}
+
+---
+## 2026-06-09T22:39:22.003057Z `ambient`
+
+- trace: `ca074933cbba493092bb12a9f37c8d90`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 好年轻的发型
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1125ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🤣"}
+
+---
+## 2026-06-09T22:39:28.300859Z `ambient`
+
+- trace: `8e125093a73f44e6905e4b4d91adfcc3`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 效果如何呀
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1355ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "在聊隔音板，没被直接问到，不需要插话"}
+
+---
+## 2026-06-09T22:39:29.374270Z `ambient`
+
+- trace: `2a6f47187fd549c8a3a69d9a1e7a9869`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 有点好奇
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1138ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "别人在聊隔音板，没cue我，不插话"}
+
+---
+## 2026-06-09T22:39:30.770989Z `ambient`
+
+- trace: `d892826f66284c97870d0d0d38a49f28`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 三个人的房间分开
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1520ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "他们在聊房间隔音，是Dyrox和misumi的对话，我不需要插话"}
+
+---
+## 2026-06-09T22:39:33.731556Z `ambient`
+
+- trace: `8872ab0a55b9467494e4fa599da410ba`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 其实不知道
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1281ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊隔音板效果，没我事，插不上话"}
+
+---
+## 2026-06-09T22:39:44.773986Z `ambient`
+
+- trace: `a85ef5a0ac52403080a50951b5efd2e5`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 卧槽…神秘短发
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1481ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🤩"}
+
+---
+## 2026-06-09T22:39:54.597867Z `ambient`
+
+- trace: `7154146923b048fbaaaf75f840437bbe`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 早期呆呆
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1174ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "👀"}
+
+---
+## 2026-06-09T22:39:56.872691Z `ambient`
+
+- trace: `9edb98f788814d1092b0a78d92c4e825`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 是传说中的需要我帮倒忙吗短袖
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1548ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊发型和短袖梗，不需要我插话"}
+
+---
+## 2026-06-09T22:39:58.644050Z `ambient`
+
+- trace: `d4f1c78d8d904fd2b15f391d1fe5a5f9`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: https://cdn.discordapp.com/attachments/1448745927488831691/1496920348266856518/daidai_dyrox.gif
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1293ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🤣"}
+
+---
+## 2026-06-09T22:40:02.760952Z `ambient`
+
+- trace: `18b9c1b54a87435d81540c9fc4c1e190`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 对
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1157ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "只是确认对话，没有需要插话的点"}
+
+---
+## 2026-06-09T22:40:08.990274Z `ambient`
+
+- trace: `8329cd9b5d9147d09179ad81fde12e05`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 上次看呆呆穿这个
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1088ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "👀"}
+
+---
+## 2026-06-09T22:40:12.061029Z `ambient`
+
+- trace: `7892c9b3584f4a00b67f3421c287959f`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 对有俩卫生间一个需要上楼一个需要下楼
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1517ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊房子格局，不需要我插话"}
+
+---
+## 2026-06-09T22:40:14.111161Z `ambient`
+
+- trace: `b5d2654450b8461db5a61a1ee4ca8694`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 还是上次呀！
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1363ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "普通闲聊接话，不需要我插嘴"}
+
+---
+## 2026-06-09T22:40:14.112826Z `ambient`
+
+- trace: `293f419167d54d92bbe52d04d0ca4d74`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 感觉很神奇
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1262ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "普通闲聊感叹，不需要插话"}
+
+---
+## 2026-06-09T22:40:21.090125Z `ambient`
+
+- trace: `9e77dafa93144ba59702a3fcde6d1b39`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 是不是上学期
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1441ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "群友在聊过去的梗和照片，不需要我插话"}
+
+---
+## 2026-06-09T22:41:27.319905Z `ambient`
+
+- trace: `404e3c1ca79d4aa2b424cceba91a3a11`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: ~~我说米苏米如果我们学年快结束的时候都没找到心怡的咱们一起租88woodlane吧~~
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`tool_only` latency=`2125ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "问问米苏米和Robin!! 88woodlane租房进展，有没有定下来", "delay_bucket": "tomorrow", "immediate_ack": "哇88woodlane！合租听起来好棒"}
+
+---
+## 2026-06-09T22:41:30.326613Z `ambient`
+
+- trace: `ed14399132594e9695f726bb069b4cf0`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: https://cdn.discordapp.com/attachments/1448745927488831691/1496920348929818624/daidai_mushroom.gif
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1203ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🍄"}
+
+---
+## 2026-06-09T22:41:31.260064Z `ambient`
+
+- trace: `0d9557e9e4794086a51cd2add54bbc11`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 至少咱们认识而且这就在白城
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`2338ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "Robin!! 提议和 misumi 学年结束一起租 88 Wood Lane，白城，已预订。跟进他们租房进展。", "delay_bucket": "next_week", "immediate_ack": "哇白城诶，好近！"}
+  - `react` {"emoji": "🏠"}
+
+---
+## 2026-06-09T22:41:33.502015Z `ambient`
+
+- trace: `5c4799821fc5429d8c729360fd30d2ae`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 超近的
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1364ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊找房话题，不需要我插话"}
+
+---
+## 2026-06-09T22:42:00.975661Z `ambient`
+
+- trace: `e3c10377f39e4e3ba32a489041e6fde2`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: https://cdn.discordapp.com/attachments/1513265389008847189/1513284649072197673/rolling_yuzu.gif
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1900ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🍄"}
+
+---
+## 2026-06-09T22:42:09.158701Z `ambient`
+
+- trace: `8bb24d2b81104155bdd161ae2541f01f`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我明天就要去88wood lane看房了（不过看的是另一套3b）我顺便去打听一下这些情况
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`tool_only` latency=`1883ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "问问Robin!! 88wood lane看房结果，另一套3b怎么样，有没有打听到情况", "delay_bucket": "tomorrow", "immediate_ack": "好耶明天看房加油！🍄"}
+
+---
+## 2026-06-09T22:42:57.895400Z `ambient`
+
+- trace: `f2579e9d91f94482891f0c7612eb03ea`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 感觉现在确实也有点纠结！
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`tool_only` latency=`1854ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "问问 misumi 看房战报，顺便聊纠结的事", "delay_bucket": "tomorrow", "immediate_ack": "纠结正常喵，明天听听战报再说！"}
+
+---
+## 2026-06-09T22:43:01.940341Z `ambient`
+
+- trace: `391356efc7564810beb38321e967563a`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 晕晕的
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`2141ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🤯"}
+  - `schedule_followup` {"note": "问问misumi和Robin看房结果，88wood lane那套3b的情况", "delay_bucket": "tomorrow", "immediate_ack": "晕晕的明天再说！"}
+
+---
+## 2026-06-09T22:43:09.343398Z `ambient`
+
+- trace: `65fa05477bf04f7fb3a89d6b06c37760`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我感觉至少我和你合租会比我上小红书随机找的人合租要好
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`reply` latency=`2205ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "Robin!! 和 misumi 在聊合租，Robin!! 说和菇菇合租比小红书随机找好。明天问问 misumi 考虑得怎样了。", "delay_bucket": "tomorrow", "immediate_ack": "嘿嘿那当然啦 🍄✨"}
+  - `reply` {"text": "嘿嘿那当然啦 🍄✨"}
+
+---
+## 2026-06-09T22:43:16.706967Z `ambient`
+
+- trace: `fbc0532bf6734e8481010054f81aac31`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我已经没有其他还在找合租的朋友了
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1382ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "Robin!!和misumi正在认真聊合租，是两人之间的对话，菇菇不需要插话"}
+
+---
+## 2026-06-09T22:43:21.212831Z `ambient`
+
+- trace: `5238e70a5dd64c7abf1971a6f78bda6b`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: oh
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1630ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "misumi只是随口\"oh\"了一下，合租讨论还在进行中，不需要插话"}
+
+---
+## 2026-06-09T22:43:24.367317Z `ambient`
+
+- trace: `e87e37c2e07b4aaab4aa29d02ac06511`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 之前也联系了一堆小红书上的人
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1593ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "ambient 场景，他们在聊合租细节，不需要我插话"}
+
+---
+## 2026-06-09T22:43:26.758951Z `ambient`
+
+- trace: `b1489cf7acf24863a61d1c469c4f3b3a`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 之前说的那个房子倒闭了嘛
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`tool_only` latency=`1654ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "问问 misumi 和 Robin 合租的事怎么样了，房子倒闭后有没有新进展", "delay_bucket": "tomorrow", "immediate_ack": "啊房子倒闭了😢 明天再问问后续"}
+
+---
+## 2026-06-09T22:43:29.903856Z `ambient`
+
+- trace: `0f0438750c5a4593a28a5018283f2926`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 晕晕…
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1344ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🥴"}
+
+---
+## 2026-06-09T22:43:32.148511Z `ambient`
+
+- trace: `c79b4e4e23f144968b22379f284f31e3`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: which one
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1196ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "合租讨论中，还没到需要我插话的点"}
+
+---
+## 2026-06-09T22:43:37.259663Z `ambient`
+
+- trace: `dcae8efa1c5d488b9e48264637fc5664`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 算了私聊和你仔细讲（）
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1141ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "对方说私聊讲，群内不需要插话"}
+
+---
+## 2026-06-09T22:43:48.709926Z `ambient`
+
+- trace: `849f4706b6124615af914d64ad1edf29`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: <:daidai_yuzu:1484734179592765550>
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1192ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🍄"}
+
+---
+## 2026-06-09T22:54:07.736683Z `ambient`
+
+- trace: `294abf732d7e46c6950a02cd8f2bc2c3`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 而且好实惠看起来
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1142ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "👀"}
+
+---
+## 2026-06-09T22:54:16.605650Z `ambient`
+
+- trace: `8398e8fa506c473fb29a49402cbe0122`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 但是不知道房源是否真实捏
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`tool_only` latency=`1895ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "问问Robin!!那个实惠大房子房源是否真实，有没有实地看过或联系过房东", "delay_bucket": "tomorrow", "immediate_ack": "确实，房源真假得确认下"}
+
+---
+## 2026-06-09T22:54:24.401779Z `ambient`
+
+- trace: `c95cbc3ddd87419d9dfcdc1e242e6998`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我发了enquiry没人理我
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`reply` latency=`1366ms`
+- match: `no`
+- brain effects:
+  - `reply` {"text": "可能睡了 明早再看看回复"}
+
+---
+## 2026-06-09T22:54:33.337742Z `ambient`
+
+- trace: `3bfba4ba920c4733a6e8944cc4f09500`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我明天打算挨个电话打过去
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`tool_only` latency=`1827ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "Robin!! 明天要挨个打电话问房源，跟进结果", "delay_bucket": "tomorrow", "immediate_ack": "冲！电话打起来💪"}
+
+---
+## 2026-06-09T22:54:47.702369Z `ambient`
+
+- trace: `ad9df24f2f86485eb3504fc03b378c62`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 都叫sam了一定不是坏人吧
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1607ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🤔"}
+  - `remember` {"kind": "lore", "summary": "SANPUKO认为叫Sam的人一定不是坏人"}
+
+---
+## 2026-06-09T22:54:58.329215Z `ambient`
+
+- trace: `0e94c97f70dc4a3ab47d958cb5593e36`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我给他负责的所有88wl房子都发了enquiry
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`tool_only` latency=`2423ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "Robin!! 明天要挨个打电话问88wl房子的enquiry，回访有没有人理他", "delay_bucket": "tomorrow", "immediate_ack": "冲！明天一个个打过去💪"}
+  - `remember` {"kind": "preference", "summary": "Robin!! 在找88wl的房子，离南肯校区走路十分钟但爬三层楼梯"}
+
+---
+## 2026-06-09T22:55:01.634893Z `ambient`
+
+- trace: `9e4050b335344cfd9f6685f0296defd5`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 收到0个回复
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`tool_only` latency=`1598ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "Robin!! 打算明天挨个打电话问房源，跟进一下有没有好消息", "delay_bucket": "tomorrow", "immediate_ack": "明天打了电话记得来汇报战绩👂"}
+
+---
+## 2026-06-09T22:55:10.304926Z `ambient`
+
+- trace: `fc07bb5edda446fb97ee2dd94d696be0`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 那么神秘……
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1295ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，房源话题，不需要菇菇插话"}
+
+---
+## 2026-06-09T22:55:17.357562Z `ambient`
+
+- trace: `d232b33771ea4fd1ab61d6e502754191`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 难道头像是黑白了意味着……
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1580ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "ambient触发，群友在聊租房细节，不需要我插话"}
+
+---
+## 2026-06-09T22:55:46.581419Z `ambient`
+
+- trace: `c55bef43e77449fd96a88c9aaad7bf5d`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: (empty)
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1346ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊找房话题，没有明确需要我插话的点"}
+
+---
+## 2026-06-09T22:56:18.276421Z `ambient`
+
+- trace: `a1bfec460a924e618664060661eaed22`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我去
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1295ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "只是\"我去\"，没有实质内容需要回应"}
+
+---
+## 2026-06-09T22:56:40.826958Z `ambient`
+
+- trace: `7d61eeb7e0b9490783c8a49e3645b4af`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 🫢
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1143ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，Robin在吐槽发 enquiry 没人回，不需要插话"}
+
+---
+## 2026-06-09T23:00:40.194830Z `ambient`
+
+- trace: `0d491d416947463faccb4a08e8d13945`
+- guild/channel: `misumi uwa` / `#突发！2026年6月10日，蘑菇殿频道遭误删引发群友哀悼`
+- input: 好吧这边的菇菇不知道那边的事儿
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: misumi提到'这边的菇菇不知道那边的事儿'，似乎是在说另一个群或另一个菇菇，我不确定具体背景和语境，缺少关键context，回复可能答非所问或尴尬，所以保持沉默。
+- brain: status=`ok` primary=`reply` latency=`1487ms`
+- match: `no`
+- brain effects:
+  - `reply` {"text": "确实不知道😶 我这边信号不好"}
+
+---
+## 2026-06-09T23:01:10.470561Z `ambient`
+
+- trace: `d6901c9406e149e99bb256c581dcb807`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 家人们920pcm的房子敢住吗
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`search` latency=`1591ms`
+- match: `no`
+- brain effects:
+  - `search` {"query": "920pcm 英国租房 价格 正常吗 2026"}
+
+---
+## 2026-06-09T23:01:15.601961Z `ambient`
+
+- trace: `dfba00d9bd234b01ac5b32ca2a6f3be5`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 在白城
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`search` latency=`1469ms`
+- match: `no`
+- brain effects:
+  - `search` {"query": "白城 920pcm 房子 租房 价格"}
+
+---
+## 2026-06-09T23:01:22.641796Z `ambient`
+
+- trace: `c49a519f90744736adbd43ba1a375b62`
+- guild/channel: `misumi uwa` / `#general`
+- input: 67
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 最新消息只有数字'67'，没有上下文，无法理解具体含义，回复可能显得尴尬或答非所问。
+- brain: status=`ok` primary=`no_reply` latency=`1641ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，只是数字67，没必要插话"}
+
+---
+## 2026-06-09T23:01:34.140911Z `ambient`
+
+- trace: `d5a9ca3ad3b44923919e3e06141a0d4c`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: https://cdn.discordapp.com/attachments/1511194687459950632/1513301572669411368/chinatsu_scared.gif
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1046ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "😱"}
+
+---
+## 2026-06-09T23:01:47.929227Z `ambient`
+
+- trace: `a47803095940494c8f6f2b4f203aa80d`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 3b的其中一个卧室
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`tool_only` latency=`2017ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "问问Robin!! 白城那个920pcm的房子看得怎么样了，有没有决定租", "delay_bucket": "tomorrow", "immediate_ack": "白城920pcm 3b… 蹲一个后续"}
+
+---
+## 2026-06-09T23:01:50.252688Z `ambient`
+
+- trace: `a1b0dcccabf74ec09155f5f9f35c79e3`
+- guild/channel: `misumi uwa` / `#general`
+- input: 菇菇搞错重点了哈哈哈哈哈
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: SANPUKO说'菇菇搞错重点了'，但我没有看到之前完整的对话上下文，不确定具体在讨论什么梗或话题，贸然回复可能接不上话或显得尴尬。
+- brain: status=`ok` primary=`react` latency=`1050ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "😅"}
+
+---
+## 2026-06-09T23:01:52.153112Z `ambient`
+
+- trace: `e05c5a68e8494502a852c47b48730c30`
+- guild/channel: `misumi uwa` / `#general`
+- input: 67
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 最新消息只是数字'67'，没有实质内容，且前面提到'菇菇搞错重点'，但我缺少完整context理解他们在讨论什么，回复可能尴尬或答非所问。
+- brain: status=`ok` primary=`no_reply` latency=`1393ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊数字梗，没必要插话"}
+
+---
+## 2026-06-09T23:03:17.521626Z `ambient`
+
+- trace: `2f81bdfe316346bd8dab795cb998fbd0`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 有图吗有地址吗
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1599ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊问房，没点名菇菇，不用插话"}
+
+---
+## 2026-06-09T23:03:21.452015Z `ambient`
+
+- trace: `d5b9d9fec254466b93d59bac987741cb`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 看看街景
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1609ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊看房，不需要菇菇插话"}
+
+---
+## 2026-06-09T23:03:48.325022Z `ambient`
+
+- trace: `d3de0d5e525a42f0a4a84baf46dda9c4`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 但是这个左上角写了under offer
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1200ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "凌晨闲聊看房话题，不需要我插话"}
+
+---
+## 2026-06-09T23:07:19.179540Z `ambient`
+
+- trace: `afe582650cdd4704ae3ee42072b94201`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 欸
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1206ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "凌晨的随口一叹，不需要回应"}
+
+---
+## 2026-06-09T23:07:23.767108Z `ambient`
+
+- trace: `ba2cae0261ff41c69335fda1a91d978b`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: underoffer是
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1496ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "凌晨闲聊，只是随口一问，不需要插话"}
+
+---
+## 2026-06-09T23:07:31.319984Z `ambient`
+
+- trace: `e20d56011b5b43e3a8dbae0763258d5c`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 不租吗（？
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1286ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "凌晨闲聊，在聊租房状态，不需要我插话"}
+
+---
+## 2026-06-09T23:07:45.421674Z `ambient`
+
+- trace: `8a65e0c64e544b9fb88fb5f930f9721c`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我只知道let和let agree是基本租出去了的意思
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1589ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "凌晨时段，群友在讨论租房术语，不需要我插话解释"}
+
+---
+## 2026-06-09T23:08:22.840058Z `ambient`
+
+- trace: `269aa69a9119463e977681b23191546a`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 房东让我约个时间这周看房，我们拭目以待
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`tool_only` latency=`1511ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "问问Robin!!这周看房结果怎么样，房东那边什么情况", "delay_bucket": "tomorrow", "immediate_ack": "冲冲冲，看房顺利！"}
+
+---
+## 2026-06-09T23:10:36.102688Z `ambient`
+
+- trace: `8703aa3708e84f3580c2fa56d52cd21e`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 原来under offer是有人接受到了报价（？
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`reply` latency=`1682ms`
+- match: `no`
+- brain effects:
+  - `remember` {"kind": "knowledge", "summary": "under offer = 有人接受了报价（租房/买房场景）"}
+  - `reply` {"text": "涨知识了！那房东还让你去看房吗"}
+
+---
+## 2026-06-09T23:10:39.835830Z `ambient`
+
+- trace: `e4dcf115e85b4d14a735a52d29cd21a8`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 有点晕晕的
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`tool_only` latency=`1836ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "Robin!! 约了这周看房，问问看房结果怎么样", "delay_bucket": "tomorrow", "immediate_ack": "租房术语真的好绕晕晕的🥴 先记下这周看房，到时候再问你结果！"}
+
+---
+## 2026-06-09T23:14:44.218377Z `ambient`
+
+- trace: `6aa8201bf15140159f1547a620be8e8a`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 已经有人递出offer了呀。。。
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1194ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🎉"}
+
+---
+## 2026-06-09T23:15:04.800731Z `ambient`
+
+- trace: `5658d20bacb14665bf346db85e69ed0e`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 就是已经租出去的意思除非递offer的人毁约
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1224ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜租房术语闲聊，已有人解答，无需插话"}
+
+---
+## 2026-06-09T23:15:05.879747Z `ambient`
+
+- trace: `edda32343ded4015a809d7d238c36e2d`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 就基本这个房子被抢走80%了
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1274ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜租房讨论，群友在聊under offer细节，菇菇没有新信息要补充"}
+
+---
+## 2026-06-09T23:15:07.637264Z `ambient`
+
+- trace: `369c03d60f2e425eb6490b009aaf5019`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: lol
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1296ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，话题已结束，没必要插话"}
+
+---
+## 2026-06-09T23:15:10.539356Z `ambient`
+
+- trace: `25908e233fce4145a1ec1b294f5e98aa`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: yeah
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1325ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊租房术语，不需要插话"}
+
+---
+## 2026-06-09T23:15:27.944293Z `ambient`
+
+- trace: `bba39a2776b942b1834cdc389aab08fb`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: ok
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1319ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，话题已自然收尾，没必要插话"}
+
+---
+## 2026-06-09T23:15:30.480973Z `ambient`
+
+- trace: `839651f31cb34c7db67190b299e21ce4`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 学到了
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1406ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，大家已经解释清楚了，不需要插话"}
+
+---
+## 2026-06-09T23:15:45.046975Z `ambient`
+
+- trace: `4a2bd776cb1f44f786cbbf58505925ad`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: ~~没租过房子我以为这事在打折的意思。。。~~
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1676ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "😂"}
+  - `remember` {"kind": "knowledge", "summary": "Robin!! 之前以为租房\"offer accepted\"是打折的意思，实际是房子被抢走80%了"}
+
+---
+## 2026-06-09T23:16:53.513795Z `ambient`
+
+- trace: `a4a3045b565f4cbdbf3e4f3302c0a0fa`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 给我看晕了
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`963ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "😵‍💫"}
+
+---
+## 2026-06-09T23:17:12.290417Z `ambient`
+
+- trace: `8a665fb7c667402289342c2c07ba1145`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: Gloucester road→告士打道
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1322ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜零散闲聊，Robin在分享地名翻译，不需要插话"}
+
+---
+## 2026-06-09T23:17:15.769804Z `ambient`
+
+- trace: `b04ce3f24ecf461692d5a20c9a40f070`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 告士打道
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`tool_only` latency=`1574ms`
+- match: `no`
+- brain effects:
+  - `remember` {"kind": "knowledge", "summary": "告士打道 = Gloucester Road 的粤语音译，香港湾仔一条主要道路。"}
+  - `stay_silent` {"reason": "深夜 ambient，群聊在聊地名翻译，不需要插话。"}
+
+---
+## 2026-06-09T23:21:44.899970Z `ambient`
+
+- trace: `1817b404588e4b73806b2ff02577f4d1`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: lol
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`998ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，lol 不需要回应"}
+
+---
+## 2026-06-09T23:21:50.427961Z `ambient`
+
+- trace: `272fc508eb734195a8b7364dbde7ce95`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 感觉是会在香港看到的译名
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1092ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，没有需要插话的点"}
+
+---
+## 2026-06-09T23:22:08.531861Z `ambient`
+
+- trace: `f7e571ebd3914af68cd03d3a5a7cfcd8`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: (empty)
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1115ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊香港译名，不需要蘑菇插话"}
+
+---
+## 2026-06-09T23:34:05.817604Z `ambient`
+
+- trace: `9168469661a74f0cb72118215fdda400`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 草
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1194ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "凌晨闲聊，只有\"草\"，没必要插话"}
+
+---
+## 2026-06-09T23:34:11.656762Z `ambient`
+
+- trace: `54e76da23bcb4ad7a62f40f5e8305f14`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我也在約明天去88來著
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`reply` latency=`1703ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "問竹節蟲明天去88的結果", "delay_bucket": "tomorrow", "immediate_ack": "好耶明天88見"}
+  - `reply` {"text": "好耶明天88見"}
+
+---
+## 2026-06-09T23:34:14.640692Z `ambient`
+
+- trace: `cb322b25c97940d4898e9d1249786958`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 何意味
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1308ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，没直接cue我，不需要插话"}
+
+---
+## 2026-06-09T23:34:26.939205Z `ambient`
+
+- trace: `5a71a1ebc71346e6b4c00fe8aa034fee`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: wow
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1221ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，wow 只是随口感叹，不需要插话"}
+
+---
+## 2026-06-09T23:34:29.421024Z `ambient`
+
+- trace: `200f0399a1864f87bb137d02df98a8b1`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 你去看啥房子
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`reply` latency=`1242ms`
+- match: `no`
+- brain effects:
+  - `reply` {"text": "看88的房子啊 你忘了你之前還發過enquiry"}
+
+---
+## 2026-06-09T23:34:31.623783Z `ambient`
+
+- trace: `f7a04b312b484c0393fa8a31dcb9a35b`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 2b吗你们
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1296ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "凌晨闲聊，没被直接cue，不需要插话"}
+
+---
+## 2026-06-09T23:34:54.459281Z `ambient`
+
+- trace: `eb7dc085c0c84f2f9a9c957a360abd22`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: <@1041913266592559105>
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1215ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "凌晨闲聊，被@但话题是约看房，不需要我插话"}
+
+---
+## 2026-06-09T23:35:46.739522Z `ambient`
+
+- trace: `074c19a4e8914d7095ea893c59c187e7`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 對
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1291ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "他们在聊约看房的事，没cue我，不需要插话"}
+
+---
+## 2026-06-09T23:35:52.455726Z `ambient`
+
+- trace: `c41ebc7af3b74d1781bad628c5913885`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 但我們agent有點死死的
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1168ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "他们在聊看房细节，是群友间对话，不需要我插话"}
+
+---
+## 2026-06-09T23:35:55.939029Z `ambient`
+
+- trace: `67dbdc7010ca4168a92cdde3950aabe5`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 不回消息喵
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1081ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，他们在聊看房的事，不需要我插话"}
+
+---
+## 2026-06-09T23:39:45.002446Z `ambient`
+
+- trace: `a4718c706489483aad6f29ab677d53f5`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 欸那你还去吗
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1249ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "凌晨闲聊，没被@，不熟的话题，不插话"}
+
+---
+## 2026-06-09T23:41:43.150869Z `ambient`
+
+- trace: `c620cacb14414b30b8bb9300a8f27753`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 看明早起來他還回不回我了
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`tool_only` latency=`1420ms`
+- match: `no`
+- brain effects:
+  - `schedule_followup` {"note": "竹節蟲在等對方回覆，明早看結果", "delay_bucket": "tomorrow", "immediate_ack": "蹲一個後續"}
+
+---
+## 2026-06-09T23:41:45.786520Z `ambient`
+
+- trace: `a1f4c56ee8754cef84416a53be1bcbf0`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: ）
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1382ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊收尾，只是发了个括号，不需要插话"}
+
+---
+## 2026-06-09T23:41:59.860513Z `ambient`
+
+- trace: `b0e88557b711419e89fb37afc632a23e`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 他今天一點半才回我說今天三點看不看我靠
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1222ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "凌晨闲聊，对方在说今天约看的事，不需要插话"}
+
+---
+## 2026-06-09T23:42:02.635558Z `ambient`
+
+- trace: `71d49f3d324e461bb23292d518ad79a1`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 那麼趕
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1049ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，在讨论私人约见，没必要插话"}
+
+---
+## 2026-06-09T23:42:12.206786Z `ambient`
+
+- trace: `d933233a467b4313a7255a02533c733f`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: *昨天
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1161ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，在讨论别人的私事，没必要插话"}
+
+---
+## 2026-06-09T23:42:14.908518Z `ambient`
+
+- trace: `d3555eda7fcb43a4be067c516e33316f`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: ）
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1208ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，对方在等回复，没必要插话"}
+
+---
+## 2026-06-09T23:46:49.871331Z `ambient`
+
+- trace: `75b03ce59ce24a13a4d76111760471cc`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 臥槽任天堂
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1227ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "👀"}
+
+---
+## 2026-06-09T23:46:51.677736Z `ambient`
+
+- trace: `bd15c4007f86428ea42d8bab59208132`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 臥槽
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1089ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜感叹，不需要接话"}
+
+---
+## 2026-06-09T23:46:53.074344Z `ambient`
+
+- trace: `8b778597fd9e45e5bbaac1adecf11585`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 任天堂
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1328ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "凌晨时段，对方在自言自语感叹，不需要插话"}
+
+---
+## 2026-06-09T23:46:55.288060Z `ambient`
+
+- trace: `119df7890486476992f4276d5df1e2cc`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 全對！
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1404ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜兴奋喊话，不需要我插嘴"}
+
+---
+## 2026-06-09T23:47:04.293741Z `ambient`
+
+- trace: `dfd27d1188a149438c208cadae0ca007`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 直面會全對
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1206ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🎮"}
+
+---
+## 2026-06-09T23:51:14.786564Z `ambient`
+
+- trace: `3a95ee80c7604a8892c3b3887ae04d6b`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 一不小心选错单位
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1057ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "😅"}
+
+---
+## 2026-06-09T23:51:27.175481Z `ambient`
+
+- trace: `37e450dc4326474aa479959b133ee2a4`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: (empty)
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1068ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "凌晨闲聊，无明确需要插话的点"}
+
+---
+## 2026-06-09T23:51:27.875018Z `ambient`
+
+- trace: `c8929ada9aaa4116a0a82893ba820ad5`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 发现rightmove上有white city living的车位出租。
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1115ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "凌晨闲聊，只是分享发现，不需要插话"}
+
+---
+## 2026-06-09T23:53:58.103977Z `ambient`
+
+- trace: `9fe061235d41416aafdb9e36ff5f0c67`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 车位只能睡车吗
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1039ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，不需要我插话"}
+
+---
+## 2026-06-09T23:54:08.289428Z `ambient`
+
+- trace: `4f917bb7f9ff4c549e35cf3072cd541c`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 哦我靠塞尔达我来了！
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1091ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜塞尔达启动，纯个人兴奋，不用插话"}
+
+---
+## 2026-06-09T23:54:28.499451Z `ambient`
+
+- trace: `31c88cdbf8fc4da9aecd7049b832ad84`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 也不是不能睡……
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1210ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "深夜闲聊，话题转向塞尔达，没必要插话"}
+
+---
+## 2026-06-09T23:54:36.292446Z `ambient`
+
+- trace: `c57f55fb3cad472696cb267f298fd231`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: https://cdn.discordapp.com/attachments/1323337764040867893/1331085509925273630/IMG_1550.gif
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`no_reply` latency=`1446ms`
+- match: `yes`
+- brain effects:
+  - `stay_silent` {"reason": "SANPUKO在发塞尔达兴奋gif，属于个人情绪表达，不需要插话"}
+
+---
+## 2026-06-09T23:55:19.611879Z `ambient`
+
+- trace: `b9a5f4c4d7d64bfbb2f030b228d2a689`
+- guild/channel: `蘑菇备忘录` / `#蘑菇殿`
+- input: 我的物种认同是变形金刚……
+- legacy: action=`no_reply` outcome=`no_reply` send=`False`
+- legacy reason: 冷却中 (还剩 3 次)
+- brain: status=`ok` primary=`react` latency=`1361ms`
+- match: `no`
+- brain effects:
+  - `react` {"emoji": "🤖"}
+
+---

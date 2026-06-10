@@ -652,6 +652,54 @@ class FollowupService:
         )
         return entry
 
+    async def schedule_from_brain(
+        self,
+        *,
+        note: str,
+        delay_bucket: str,
+        guild_id: int,
+        channel_id: int,
+        user_id: int,
+        user_name: str,
+        now: Optional[datetime] = None,
+    ) -> Optional[FollowupEntry]:
+        """Brain 的 schedule_followup 工具入口：brain 已判定要回访，这里只排程。
+
+        与 detect_and_schedule 不同——不再做规则检测（brain 已经决定了），只负责把
+        粗粒度 delay_bucket 换算成时刻、去重、钳上限、错开、入库。bucket 认不出就回退默认档。
+        触发时仍由 render_text 把 note 渲染成菇菇语气。
+        """
+        note = (note or "").strip()
+        if not note:
+            return None
+        now = now or datetime.utcnow()
+        now_local = now + timedelta(hours=self.local_utc_offset)
+        due_local = self._apply_due_jitter(self._bucket_to_due_local(delay_bucket, now_local))
+
+        dedup_key = f"{user_id}:brain:{note[:24]}"
+        if await self.repository.has_pending_dedup(guild_id, dedup_key):
+            logger.debug("[followup] brain dedup hit for %s, skip", dedup_key)
+            return None
+
+        pending = await self.repository.list_pending_for_user(guild_id, user_id)
+        if 0 < self.max_pending_per_user <= len(pending):
+            logger.info("[followup] pending cap reached for %s, skip brain schedule", user_id)
+            return None
+
+        delay = self._delay_seconds_from_due_local(due_local, now)
+        due_at = self._space_out(now + timedelta(seconds=delay), pending)
+        return await self.schedule(
+            guild_id=guild_id,
+            channel_id=channel_id,
+            user_id=user_id,
+            user_name=user_name,
+            follow_up_text=note,
+            due_at=due_at,
+            kind="brain",
+            trigger_text=note[:200],
+            dedup_key=dedup_key,
+        )
+
     # ------------------------------------------------------------------
     # 检测 + 排程（Phase 1：纯规则，无 LLM）
     # ------------------------------------------------------------------
