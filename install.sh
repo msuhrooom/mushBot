@@ -20,16 +20,6 @@ sudo apt install -y ffmpeg libopus0 libopus-dev
 # --- Install git (optional) ---
 sudo apt install -y git
 
-# --- Create virtual environment ---
-echo "📦 Creating Python virtual environment..."
-python3 -m venv .venv
-source .venv/bin/activate
-
-# --- Install Python dependencies ---
-echo "📦 Installing Python dependencies from requirements.txt..."
-.venv/bin/python -m pip install -U pip
-.venv/bin/python -m pip install -r src/requirements.txt
-
 # --- Install PM2 ---
 echo "🛠 Installing PM2 (Node.js required)..."
 sudo apt install -y nodejs npm
@@ -43,14 +33,10 @@ echo "========================================"
 echo "🚀 Setup Complete!"
 echo "========================================"
 echo "Next steps:"
-echo "1. Put your .env file in this VPS directory."
-echo "2. Start bot with PM2:"
+echo "1. Put your .env file in /home/$USER/mushBot/.env once, or export the env vars on the VPS."
+echo "2. Start bot with:"
 echo ""
-echo "   pm2 start src/bot.py --name mushbot --interpreter .venv/bin/python"
+echo "   bash scripts/deploy_remote.sh"
 echo ""
-echo "3. Save PM2 startup:"
-echo ""
-echo "   pm2 save"
-echo ""
-echo "Your bot will now auto-start on reboot!"
+echo "GitHub Actions will restart the PM2 bot on each deployment."
 echo "========================================"
