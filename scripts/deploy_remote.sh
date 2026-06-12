@@ -26,6 +26,48 @@ install_apt_packages() {
     run_as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
 }
 
+ensure_command() {
+    local command_name="$1"
+    local package_name="$2"
+
+    if ! command -v "$command_name" >/dev/null 2>&1; then
+        echo "$command_name is not installed. Installing $package_name..."
+        install_apt_packages "$package_name"
+    fi
+}
+
+ensure_vosk_model() {
+    local model_name="$1"
+    local model_url="$2"
+    local model_dir="models/$model_name"
+    local tmp_dir="models/.${model_name}.tmp"
+    local zip_path="models/${model_name}.zip"
+
+    if [[ -f "$model_dir/am/final.mdl" ]]; then
+        echo "Vosk model $model_name already installed"
+        return
+    fi
+
+    echo "Installing Vosk model $model_name..."
+    ensure_command curl curl
+    ensure_command unzip unzip
+
+    rm -rf "$tmp_dir"
+    mkdir -p models "$tmp_dir"
+
+    curl -L --fail --retry 3 --output "$zip_path" "$model_url"
+    unzip -q -o "$zip_path" -d "$tmp_dir"
+
+    if [[ ! -f "$tmp_dir/$model_name/am/final.mdl" ]]; then
+        echo "Downloaded Vosk model $model_name did not contain expected files"
+        exit 1
+    fi
+
+    rm -rf "$model_dir"
+    mv "$tmp_dir/$model_name" "$model_dir"
+    rm -rf "$tmp_dir" "$zip_path"
+}
+
 if [[ ! -f src/bot.py ]]; then
     echo "src/bot.py was not found in $APP_DIR"
     exit 1
@@ -45,6 +87,13 @@ if ! command -v ffmpeg >/dev/null 2>&1; then
     echo "ffmpeg is not installed. Installing voice/media packages..."
     install_apt_packages ffmpeg libopus0 libopus-dev
 fi
+
+ensure_vosk_model \
+    "vosk-model-small-en-us-0.15" \
+    "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+ensure_vosk_model \
+    "vosk-model-small-cn-0.22" \
+    "https://alphacephei.com/vosk/models/vosk-model-small-cn-0.22.zip"
 
 if [[ -n "${PYTHON_BIN:-}" ]]; then
     python_bin="$PYTHON_BIN"
