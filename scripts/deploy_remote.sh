@@ -79,4 +79,14 @@ else
 fi
 
 pm2 save
+
+sleep 5
+status="$(pm2 jlist | APP_NAME="$APP_NAME" python -c 'import json, os, sys; apps=json.load(sys.stdin); app=next((item for item in apps if item.get("name") == os.environ["APP_NAME"]), None); print(app.get("pm2_env", {}).get("status", "missing") if app else "missing")')"
+
+if [[ "$status" != "online" ]]; then
+    echo "PM2 app '$APP_NAME' is not online. Current status: $status"
+    pm2 logs "$APP_NAME" --lines 120 --nostream || true
+    exit 1
+fi
+
 pm2 status "$APP_NAME"
