@@ -1,10 +1,11 @@
 # VPS CI/CD Deployment
 
 This project deploys from GitHub Actions to a VPS whenever `master` is pushed.
+The VPS runs the bot with PM2.
 
-## One-time VPS setup
+## VPS setup
 
-On the VPS, clone or create the target directory, then run:
+The deployment can install missing packages automatically on Debian/Ubuntu when `VPS_USER` is `root` or has passwordless sudo. If you prefer to set the VPS up manually, run:
 
 ```bash
 sudo apt update
@@ -12,20 +13,7 @@ sudo apt install -y python3 python3-pip python3-venv python3-dev build-essential
 sudo npm install -g pm2
 ```
 
-Create the bot environment file on the VPS:
-
-```bash
-mkdir -p /home/YOUR_USER/mushBot
-nano /home/YOUR_USER/mushBot/.env
-```
-
-At minimum, `.env` needs:
-
-```dotenv
-DISCORD_TOKEN=your_discord_bot_token
-```
-
-The workflow does not upload `.env`, runtime JSON data, logs, or local speech models. Those stay on the VPS.
+The workflow writes `/home/<VPS_USER>/mushBot/.env` from GitHub Secrets on every deployment. Runtime data and local speech models stay on the VPS.
 
 ## GitHub repository secrets
 
@@ -36,12 +24,22 @@ Required:
 - `VPS_HOST`: VPS IP address or hostname.
 - `VPS_USER`: SSH user on the VPS.
 - `VPS_SSH_KEY`: private key that can SSH into the VPS.
+- `DISCORD_TOKEN`: Discord bot token.
 
-Optional:
+Optional but recommended:
 
-- `VPS_PORT`: SSH port. Defaults to `22`.
-- `VPS_DEPLOY_PATH`: remote app path. Defaults to `/home/<VPS_USER>/mushBot`.
-- `PM2_APP_NAME`: PM2 process name. Defaults to `mushbot`.
+- `MONGODB_URI`: MongoDB connection string. Required for persistent chronicles, long-term memories, knowledge entries, and sessions.
+- `DEEPSEEK_API_KEY`: Enables LLM features.
+- `ADMIN_USER_ID`: Discord user ID that gets bot admin privileges.
+- `VISION_API_KEY`: Enables image description features.
+
+Optional environment variables:
+
+- `AUTO_APPROVE_LOW_RISK`
+- `BRAIN_MODE`
+- `BRAIN_SHADOW_COMPARISON_PATH`
+- `SEARCH_ACTION_ENABLED`
+- `VISION_MODEL`
 
 ## SSH key setup
 
@@ -62,7 +60,8 @@ Paste the private key from `~/.ssh/mushbot_github_actions` into the GitHub secre
 ## What happens on push
 
 1. GitHub Actions installs dependencies and compiles the source tree.
-2. If tests pass, the repository is synced to the VPS with `rsync`.
-3. `scripts/deploy_remote.sh` recreates `.venv`, installs `src/requirements.txt`, starts or restarts the PM2 process, and saves the PM2 process list.
+2. If validation passes, the repository is synced to the VPS with `rsync`.
+3. The workflow writes `.env` on the VPS from GitHub Secrets.
+4. `scripts/deploy_remote.sh` recreates `.venv`, installs `src/requirements.txt`, and starts or restarts the `mushbot` PM2 process.
 
 You can also deploy manually from the GitHub Actions tab with `Run workflow`.

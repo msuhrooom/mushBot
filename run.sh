@@ -46,4 +46,4 @@ $PYTHON -m venv .venv
 source .venv/bin/activate
 pip install -U pip
 pip install -r src/requirements.txt
-python -u src/bot.py
+exec python -u src/bot.py

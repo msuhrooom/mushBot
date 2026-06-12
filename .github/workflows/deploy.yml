@@ -38,14 +38,22 @@ jobs:
     name: Deploy
     runs-on: ubuntu-latest
     needs: validate
+    environment: production
 
     env:
       VPS_HOST: ${{ secrets.VPS_HOST }}
       VPS_USER: ${{ secrets.VPS_USER }}
-      VPS_PORT: ${{ secrets.VPS_PORT }}
       VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-      VPS_DEPLOY_PATH: ${{ secrets.VPS_DEPLOY_PATH }}
-      PM2_APP_NAME: ${{ secrets.PM2_APP_NAME }}
+      DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+      MONGODB_URI: ${{ secrets.MONGODB_URI }}
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      ADMIN_USER_ID: ${{ secrets.ADMIN_USER_ID }}
+      AUTO_APPROVE_LOW_RISK: ${{ vars.AUTO_APPROVE_LOW_RISK }}
+      BRAIN_MODE: ${{ vars.BRAIN_MODE }}
+      BRAIN_SHADOW_COMPARISON_PATH: ${{ vars.BRAIN_SHADOW_COMPARISON_PATH }}
+      SEARCH_ACTION_ENABLED: ${{ vars.SEARCH_ACTION_ENABLED }}
+      VISION_API_KEY: ${{ secrets.VISION_API_KEY }}
+      VISION_MODEL: ${{ vars.VISION_MODEL }}
 
     steps:
       - name: Check out repository
@@ -56,20 +64,47 @@ jobs:
           : "${VPS_HOST:?Set the VPS_HOST repository secret}"
           : "${VPS_USER:?Set the VPS_USER repository secret}"
           : "${VPS_SSH_KEY:?Set the VPS_SSH_KEY repository secret}"
+          : "${DISCORD_TOKEN:?Set the DISCORD_TOKEN repository secret}"
 
           mkdir -p ~/.ssh
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
 
-          port="${VPS_PORT:-22}"
-          ssh-keyscan -p "$port" -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+
+      - name: Prepare VPS
+        run: |
+          deploy_path="/home/$VPS_USER/mushBot"
+
+          ssh -i ~/.ssh/deploy_key "$VPS_USER@$VPS_HOST" "DEPLOY_PATH='$deploy_path' bash -s" <<'REMOTE'
+          set -euo pipefail
+
+          run_as_root() {
+            if [ "$(id -u)" = "0" ]; then
+              "$@"
+            elif command -v sudo >/dev/null 2>&1; then
+              sudo -n "$@"
+            else
+              echo "Need root or passwordless sudo to install missing VPS packages."
+              exit 1
+            fi
+          }
+
+          if ! command -v rsync >/dev/null 2>&1; then
+            if ! command -v apt-get >/dev/null 2>&1; then
+              echo "rsync is required on the VPS. Install it manually or use a Debian/Ubuntu VPS."
+              exit 1
+            fi
+            run_as_root apt-get update
+            run_as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y rsync
+          fi
+
+          mkdir -p "$DEPLOY_PATH"
+          REMOTE
 
       - name: Sync files to VPS
         run: |
-          port="${VPS_PORT:-22}"
-          deploy_path="${VPS_DEPLOY_PATH:-/home/$VPS_USER/mushBot}"
-
-          ssh -i ~/.ssh/deploy_key -p "$port" "$VPS_USER@$VPS_HOST" "mkdir -p '$deploy_path'"
+          deploy_path="/home/$VPS_USER/mushBot"
 
           rsync -az --delete \
             --exclude='.git/' \
@@ -80,18 +115,55 @@ jobs:
             --exclude='__pycache__/' \
             --exclude='.pytest_cache/' \
             --exclude='*.pyc' \
-            --exclude='data/*.json' \
-            --exclude='data/*.jsonl' \
-            --exclude='data/*.log' \
+            --exclude='data/' \
             --exclude='models/' \
-            -e "ssh -i ~/.ssh/deploy_key -p $port" \
+            -e "ssh -i ~/.ssh/deploy_key" \
             ./ "$VPS_USER@$VPS_HOST:$deploy_path/"
+
+      - name: Write environment file
+        run: |
+          deploy_path="/home/$VPS_USER/mushBot"
+          temp_env="$(mktemp)"
+          trap 'rm -f "$temp_env"' EXIT
+
+          {
+            printf 'DISCORD_TOKEN=%s\n' "$DISCORD_TOKEN"
+            if [ -n "${MONGODB_URI:-}" ]; then
+              printf 'MONGODB_URI=%s\n' "$MONGODB_URI"
+            fi
+            if [ -n "${DEEPSEEK_API_KEY:-}" ]; then
+              printf 'DEEPSEEK_API_KEY=%s\n' "$DEEPSEEK_API_KEY"
+            fi
+            if [ -n "${ADMIN_USER_ID:-}" ]; then
+              printf 'ADMIN_USER_ID=%s\n' "$ADMIN_USER_ID"
+            fi
+            if [ -n "${AUTO_APPROVE_LOW_RISK:-}" ]; then
+              printf 'AUTO_APPROVE_LOW_RISK=%s\n' "$AUTO_APPROVE_LOW_RISK"
+            fi
+            if [ -n "${BRAIN_MODE:-}" ]; then
+              printf 'BRAIN_MODE=%s\n' "$BRAIN_MODE"
+            fi
+            if [ -n "${BRAIN_SHADOW_COMPARISON_PATH:-}" ]; then
+              printf 'BRAIN_SHADOW_COMPARISON_PATH=%s\n' "$BRAIN_SHADOW_COMPARISON_PATH"
+            fi
+            if [ -n "${SEARCH_ACTION_ENABLED:-}" ]; then
+              printf 'SEARCH_ACTION_ENABLED=%s\n' "$SEARCH_ACTION_ENABLED"
+            fi
+            if [ -n "${VISION_API_KEY:-}" ]; then
+              printf 'VISION_API_KEY=%s\n' "$VISION_API_KEY"
+            fi
+            if [ -n "${VISION_MODEL:-}" ]; then
+              printf 'VISION_MODEL=%s\n' "$VISION_MODEL"
+            fi
+          } > "$temp_env"
+
+          scp -i ~/.ssh/deploy_key "$temp_env" "$VPS_USER@$VPS_HOST:$deploy_path/.env.tmp"
+          ssh -i ~/.ssh/deploy_key "$VPS_USER@$VPS_HOST" \
+            "cd '$deploy_path' && chmod 600 .env.tmp && mv .env.tmp .env"
 
       - name: Restart bot on VPS
         run: |
-          port="${VPS_PORT:-22}"
-          deploy_path="${VPS_DEPLOY_PATH:-/home/$VPS_USER/mushBot}"
-          app_name="${PM2_APP_NAME:-mushbot}"
+          deploy_path="/home/$VPS_USER/mushBot"
 
-          ssh -i ~/.ssh/deploy_key -p "$port" "$VPS_USER@$VPS_HOST" \
-            "cd '$deploy_path' && APP_DIR='$deploy_path' APP_NAME='$app_name' bash scripts/deploy_remote.sh"
+          ssh -i ~/.ssh/deploy_key "$VPS_USER@$VPS_HOST" \
+            "cd '$deploy_path' && APP_DIR='$deploy_path' bash scripts/deploy_remote.sh"
