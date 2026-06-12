@@ -11,7 +11,7 @@ sudo apt update && sudo apt upgrade -y
 
 # --- Install Python & pip ---
 echo "🐍 Installing Python + pip..."
-sudo apt install -y python3 python3-pip python3-venv python3-dev build-essential libffi-dev
+sudo apt install -y python3 python3-pip python3-venv python3-dev build-essential libffi-dev rsync
 
 # --- Install voice/media deps (FFmpeg + Opus) ---
 echo "🎵 Installing FFmpeg and Opus..."
@@ -22,13 +22,13 @@ sudo apt install -y git
 
 # --- Create virtual environment ---
 echo "📦 Creating Python virtual environment..."
-python3 -m venv venv
-source venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate
 
 # --- Install Python dependencies ---
 echo "📦 Installing Python dependencies from requirements.txt..."
-venv/bin/python -m pip install -U pip
-venv/bin/python -m pip install -r src/requirements.txt
+.venv/bin/python -m pip install -U pip
+.venv/bin/python -m pip install -r src/requirements.txt
 
 # --- Install PM2 ---
 echo "🛠 Installing PM2 (Node.js required)..."
@@ -43,13 +43,12 @@ echo "========================================"
 echo "🚀 Setup Complete!"
 echo "========================================"
 echo "Next steps:"
-echo "1. Put your bot code in this VPS directory."
-echo "2. Edit your bot to run with: python3 bot.py"
-echo "3. Start bot with PM2:"
+echo "1. Put your .env file in this VPS directory."
+echo "2. Start bot with PM2:"
 echo ""
-echo "   pm2 start venv/bin/python --name mybot -- bot.py"
+echo "   pm2 start src/bot.py --name mushbot --interpreter .venv/bin/python"
 echo ""
-echo "4. Save PM2 startup:"
+echo "3. Save PM2 startup:"
 echo ""
 echo "   pm2 save"
 echo ""
