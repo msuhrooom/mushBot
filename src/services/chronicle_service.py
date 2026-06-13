@@ -149,6 +149,29 @@ class ChronicleRepository:
         result.sort(key=lambda e: e.created_at, reverse=True)
         return result[:limit]
 
+    async def list_for_participant(
+        self,
+        guild_id: int,
+        names: list[str],
+        *,
+        days: int = 90,
+        limit: int = 5,
+    ) -> list[ChronicleEntry]:
+        """返回涉及某人（display name 或别名）的大事记，按时间倒序。
+
+        用于群友档案：把这人参与过的事件喂给 LLM 当素材。匹配在 Python 侧做
+        （participants 是数组、名字可能有大小写差异），数据量小，足够。
+        """
+        wanted = {n.lower() for n in names if n}
+        if not wanted:
+            return []
+        recent = await self.list_recent(guild_id, days=days, limit=200)
+        hits = [
+            e for e in recent
+            if any(p.lower() in wanted for p in e.participants)
+        ]
+        return hits[:limit]
+
     async def has_events_for_date(self, guild_id: int, event_date: str) -> bool:
         """检查某天是否已经扫描过（避免重复写入）。"""
         if self._enabled:

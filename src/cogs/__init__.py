@@ -15,6 +15,7 @@ from .knowledge_admin import KnowledgeAdminCog
 from .agent_debug import AgentDebugCog
 from .chronicle import ChronicleCog
 from .followup import FollowupCog
+from .member_dossier import MemberDossierCog
 from .heartbeat import HeartbeatCog
 from .lore import LoreCog
 
@@ -52,6 +53,11 @@ def _build_cogs(
         ),
         *(
             [FollowupCog(bot, cfg, services)]
+            if services is not None
+            else []
+        ),
+        *(
+            [MemberDossierCog(bot, cfg, services)]
             if services is not None
             else []
         ),

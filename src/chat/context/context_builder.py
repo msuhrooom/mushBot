@@ -82,6 +82,7 @@ class ConversationContext:
     memory_snippets: List[str] = field(default_factory=list)
     knowledge_snippets: List[str] = field(default_factory=list)  # Knowledge from database
     chronicle_snippets: List[str] = field(default_factory=list)  # Notable server events
+    speaker_note: str = ""  # 菇菇对当前说话人的一句话印象（member dossier）
     expression_hints: List[str] = field(default_factory=list)
     
     def format_for_prompt(

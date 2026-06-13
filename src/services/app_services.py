@@ -11,6 +11,10 @@ from services.ai_engine import AIEngine
 from services.llm_client import LLMClient
 from services.chronicle_service import ChronicleRepository, ChronicleService
 from services.followup_service import FollowupRepository, FollowupService
+from services.member_dossier_service import (
+    MemberDossierRepository,
+    MemberDossierService,
+)
 from services.heartbeat_service import HeartbeatService
 from services.lore_service import LoreService
 from services.memory_recall import MemoryRecallService
@@ -80,6 +84,7 @@ class AppServices:
     lore_service: LoreService
     chronicle_service: ChronicleService
     followup_service: FollowupService
+    member_dossier_service: MemberDossierService
     heartbeat_service: HeartbeatService
     image_describer: Optional[ImageDescriber]
     search_tool_service: SearchToolService
@@ -100,6 +105,7 @@ class AppServices:
         await self.knowledge_candidates.setup_indexes()
         await self.chronicle_service.repository.setup_indexes()
         await self.followup_service.repository.setup_indexes()
+        await self.member_dossier_service.repository.setup_indexes()
 
 
 def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
@@ -154,6 +160,11 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         repository=chronicle_repository,
         llm_client=llm_client,
     )
+    member_dossier_repository = MemberDossierRepository(mongo)
+    member_dossier_service = MemberDossierService(
+        repository=member_dossier_repository,
+        llm_client=llm_client,
+    )
     followup_repository = FollowupRepository(mongo)
     followup_service = FollowupService(
         repository=followup_repository,
@@ -179,6 +190,7 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         memory_recall_service=memory_recall_service,
         knowledge_service=knowledge_service,
         chronicle_service=chronicle_service,
+        member_dossier_service=member_dossier_service,
         active_memory_recall=cfg.active_memory_recall,
         memory_recall_limit=cfg.memory_recall_limit,
     )
@@ -259,6 +271,7 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         lore_service=lore_service,
         chronicle_service=chronicle_service,
         followup_service=followup_service,
+        member_dossier_service=member_dossier_service,
         heartbeat_service=heartbeat_service,
         image_describer=image_describer,
         search_tool_service=search_tool_service,
