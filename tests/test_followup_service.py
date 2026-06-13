@@ -136,6 +136,45 @@ async def test_detect_and_schedule_persists_and_dedups():
     assert len(pending) == 1
 
 
+async def test_same_message_scheduled_once_across_paths():
+    """同一条原消息被两路（detect + brain）看到，只排一条；不同消息各排一条。"""
+    svc = _svc()
+    common = dict(guild_id=1, channel_id=10, user_id=100, user_name="张三")
+
+    # 轻量检测先为消息 #555 排了"买菜"
+    first = await svc.detect_and_schedule(
+        text="待会我要去买菜", source_message_id=555, now=DAYTIME, **common
+    )
+    assert first.entry is not None
+
+    # brain 对同一条消息 #555 也想排 → 被原消息护栏挡住
+    dup = await svc.schedule_from_brain(
+        note="买到啥好吃的了菇～", delay_bucket="in_2h",
+        source_message_id=555, now=DAYTIME, **common,
+    )
+    assert dup is None
+
+    # 另一条消息 #666（不同事）仍能照常排
+    other = await svc.schedule_from_brain(
+        note="今天面试顺利吗菇～", delay_bucket="tomorrow_afternoon",
+        source_message_id=666, now=DAYTIME, **common,
+    )
+    assert other is not None
+    assert len(await svc.list_pending(1)) == 2
+
+
+async def test_message_guard_skipped_when_no_message_id():
+    """未带原消息 id（=0）时护栏不生效，沿用旧行为可排多条。"""
+    svc = _svc()
+    common = dict(guild_id=1, channel_id=10, user_id=100, user_name="张三", now=DAYTIME)
+
+    a = await svc.detect_and_schedule(text="待会我要去买菜", **common)
+    b = await svc.schedule_from_brain(
+        note="今天考得咋样菇～", delay_bucket="tomorrow_afternoon", **common
+    )
+    assert a.entry is not None and b is not None
+
+
 async def test_clear_all_wipes_everything_and_resets_cap():
     svc = _svc()
     c1 = dict(guild_id=1, channel_id=10, user_id=100, user_name="张三")

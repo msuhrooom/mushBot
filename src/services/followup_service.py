@@ -82,6 +82,7 @@ class FollowupEntry:
     trigger_text: str = ""     # 触发这条回访的原话，便于 debug 和后续生成语气
     status: str = "pending"    # pending | fired | cancelled
     dedup_key: str = ""        # 防重复：同一用户同类事一天只排一条
+    source_message_id: int = 0  # 触发这条回访的原消息 id，用于跨路径防重排（0=未知）
     created_at: datetime = field(default_factory=datetime.utcnow)
 
     def to_doc(self) -> dict[str, Any]:
@@ -97,6 +98,7 @@ class FollowupEntry:
             "trigger_text": self.trigger_text,
             "status": self.status,
             "dedup_key": self.dedup_key,
+            "source_message_id": self.source_message_id,
             "created_at": self.created_at,
         }
 
@@ -114,6 +116,7 @@ class FollowupEntry:
             trigger_text=doc.get("trigger_text", ""),
             status=doc.get("status", "pending"),
             dedup_key=doc.get("dedup_key", ""),
+            source_message_id=int(doc.get("source_message_id", 0) or 0),
             created_at=doc.get("created_at", datetime.utcnow()),
         )
 
@@ -510,6 +513,31 @@ class FollowupRepository:
             for e in self._memory
         )
 
+    async def has_pending_for_message(
+        self, guild_id: int, source_message_id: int
+    ) -> bool:
+        """这条原消息是否已排过 pending 回访（跨路径防重排）。
+
+        live 模式下同一条消息会被两路看到——"轻量检测（detect_and_schedule）"扫每条，
+        "brain 的 schedule_followup"在菇菇开口处理时也可能排。两路 dedup_key 格式不同、
+        互相认不出，靠原消息 id 精确去重：先落库的挡住后来的，且只挡同一条消息，
+        不影响同人不同消息各排一条（每人上限/最小间隔仍照常）。
+        """
+        if not source_message_id:
+            return False
+        if self._enabled:
+            count = await self.mongo.db.followups.count_documents({
+                "guild_id": str(guild_id),
+                "source_message_id": source_message_id,
+                "status": "pending",
+            })
+            return count > 0
+        return any(
+            e.guild_id == guild_id and e.source_message_id == source_message_id
+            and e.status == "pending"
+            for e in self._memory
+        )
+
     async def list_pending_for_user(
         self, guild_id: int, user_id: int, *, limit: int = 20
     ) -> list[FollowupEntry]:
@@ -631,6 +659,7 @@ class FollowupService:
         kind: str = "generic",
         trigger_text: str = "",
         dedup_key: str = "",
+        source_message_id: int = 0,
     ) -> FollowupEntry:
         """登记一条将来要发的回访。"""
         entry = FollowupEntry(
@@ -644,6 +673,7 @@ class FollowupService:
             kind=kind,
             trigger_text=trigger_text,
             dedup_key=dedup_key,
+            source_message_id=source_message_id,
         )
         await self.repository.insert(entry)
         logger.info(
@@ -661,6 +691,7 @@ class FollowupService:
         channel_id: int,
         user_id: int,
         user_name: str,
+        source_message_id: int = 0,
         now: Optional[datetime] = None,
     ) -> Optional[FollowupEntry]:
         """Brain 的 schedule_followup 工具入口：brain 已判定要回访，这里只排程。
@@ -675,6 +706,11 @@ class FollowupService:
         now = now or datetime.utcnow()
         now_local = now + timedelta(hours=self.local_utc_offset)
         due_local = self._apply_due_jitter(self._bucket_to_due_local(delay_bucket, now_local))
+
+        # 跨路径护栏：轻量检测已为这条原消息排过就不重复排（同一件事别排两条）
+        if await self.repository.has_pending_for_message(guild_id, source_message_id):
+            logger.debug("[followup] msg %s already scheduled, skip brain", source_message_id)
+            return None
 
         dedup_key = f"{user_id}:brain:{note[:24]}"
         if await self.repository.has_pending_dedup(guild_id, dedup_key):
@@ -698,6 +734,7 @@ class FollowupService:
             kind="brain",
             trigger_text=note[:200],
             dedup_key=dedup_key,
+            source_message_id=source_message_id,
         )
 
     # ------------------------------------------------------------------
@@ -712,6 +749,7 @@ class FollowupService:
         channel_id: int,
         user_id: int,
         user_name: str,
+        source_message_id: int = 0,
         now: Optional[datetime] = None,
     ) -> FollowupResult:
         """从一条消息里检测意图，命中且未重复则排程。
@@ -722,6 +760,12 @@ class FollowupService:
         now = now or datetime.utcnow()
         intent = await self._detect(text, now)
         if intent is None:
+            return FollowupResult(entry=None)
+
+        # 跨路径护栏：brain 已为这条原消息排过就不重复排（同一件事别排两条）。
+        # 命中即整条放过（连 ack 也不发），免得 brain 已排+回应后这里又冒一句。
+        if await self.repository.has_pending_for_message(guild_id, source_message_id):
+            logger.debug("[followup] msg %s already scheduled, skip detect", source_message_id)
             return FollowupResult(entry=None)
 
         dedup_key = f"{user_id}:{intent.dedup_token}"
@@ -752,6 +796,7 @@ class FollowupService:
             kind=intent.kind,
             trigger_text=text[:200],
             dedup_key=dedup_key,
+            source_message_id=source_message_id,
         )
         return FollowupResult(entry=entry, immediate_ack=intent.immediate_ack)
 

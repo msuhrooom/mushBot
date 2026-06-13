@@ -40,6 +40,7 @@ class LiveBrainSink:
                 channel_id=getattr(ai, "channel_id", 0),
                 user_id=getattr(ai, "user_id", 0),
                 user_name=getattr(ai, "user_name", None) or "群友",
+                source_message_id=getattr(ai, "message_id", 0),
             )
         except Exception as exc:
             logger.warning("[brain_sink] schedule_followup failed: %s", exc)

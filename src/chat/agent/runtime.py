@@ -147,6 +147,7 @@ class AgentInput:
     user_id: int
     bot_user_id: int
     content: str
+    message_id: int = 0          # 原消息 id，brain 的 schedule_followup 用它跨路径去重
     guild_name: Optional[str] = None
     channel_name: Optional[str] = None
     user_name: Optional[str] = None
