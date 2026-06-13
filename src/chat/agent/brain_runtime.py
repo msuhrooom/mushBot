@@ -305,8 +305,14 @@ class BrainRuntime:
         )
         trigger = "mention" if getattr(agent_input, "is_mentioned", False) else "ambient"
         content = getattr(agent_input, "content", "")
+        speaker = getattr(agent_input, "user_name", None) or "对方"
+        speaker_note = getattr(conversation, "speaker_note", "") if conversation is not None else ""
+        note_line = (
+            f"（你对 {speaker} 的印象：{speaker_note}）\n" if speaker_note else ""
+        )
         user_prompt = (
             f"触发类型: {trigger}\n"
+            f"{note_line}"
             f"最新消息: {content}\n\n"
             f"{context_text}\n"
             "用工具决定你要做什么。可以组合多个工具。"

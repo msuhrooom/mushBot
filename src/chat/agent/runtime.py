@@ -281,6 +281,7 @@ class AgentContextAssembler:
         memory_recall_service: Optional[MemoryRecallService] = None,
         knowledge_service: Optional[KnowledgeService] = None,
         chronicle_service: Optional[ChronicleService] = None,
+        member_dossier_service: Any = None,
         active_memory_recall: bool = True,
         memory_recall_limit: int = 3,
     ) -> None:
@@ -288,6 +289,7 @@ class AgentContextAssembler:
         self.memory_recall_service = memory_recall_service
         self.knowledge_service = knowledge_service
         self.chronicle_service = chronicle_service
+        self.member_dossier_service = member_dossier_service
         self.active_memory_recall = active_memory_recall
         self.memory_recall_limit = memory_recall_limit
 
@@ -387,6 +389,20 @@ class AgentContextAssembler:
             except Exception as exc:
                 logger.warning("Chronicle retrieval failed: %s", exc)
                 context_errors["chronicle"] = str(exc)
+
+        # --- 步骤 6：当前说话人的群友档案印象 ---
+        # 取菇菇对这个人的一句话印象（member dossier），注入 conversation.speaker_note，
+        # 让 brain 回复时带着"它怎么看这个人"。印象太薄会被服务端 confidence 门挡掉。
+        if self.member_dossier_service:
+            try:
+                note = await self.member_dossier_service.get_one_liner(
+                    agent_input.guild_id, agent_input.user_id
+                )
+                if note:
+                    conversation.speaker_note = note
+            except Exception as exc:
+                logger.warning("Dossier note lookup failed: %s", exc)
+                context_errors["dossier"] = str(exc)
 
         return AgentContext(
             conversation=conversation,
