@@ -123,8 +123,10 @@ class AIChatCog(commands.Cog):
 
         # 后台检测"将来要回访的事"（待会去超市 / 明天考试…），命中则排程；
         # 走旁路、不影响下面的回复决策，所以菇菇可以本条沉默但暗暗记下回访。
-        # live 模式下该检测已并入 brain 的 schedule_followup 工具，这里不再并行跑。
-        if self.followup_enabled and self.followup_service and self.brain_mode != "live":
+        # live 模式下 brain 的 schedule_followup 只在"菇菇真的开口处理这条"时才有机会触发，
+        # 被沉默放过的消息收不到回访——所以这条轻量检测在 live 模式同样要跑，做兜底。
+        # 与 brain 那路靠 followup_service 的"同人近 N 秒已排"护栏互斥，避免一件事排两条。
+        if self.followup_enabled and self.followup_service:
             asyncio.create_task(self._maybe_schedule_followup(message))
 
         # 检查是否 @ bot
@@ -185,6 +187,7 @@ class AIChatCog(commands.Cog):
             user_id=message.author.id,
             bot_user_id=self.bot.user.id,
             content=content,
+            message_id=message.id,
             guild_name=message.guild.name if message.guild else None,
             channel_name=message.channel.name if hasattr(message.channel, 'name') else None,
             user_name=message.author.display_name,
@@ -483,6 +486,7 @@ class AIChatCog(commands.Cog):
                 channel_id=message.channel.id,
                 user_id=message.author.id,
                 user_name=message.author.display_name,
+                source_message_id=message.id,
             )
         except Exception:
             logging.getLogger("ai_chat").exception("[followup] detect_and_schedule failed")
@@ -495,8 +499,10 @@ class AIChatCog(commands.Cog):
                 message.author.display_name, result.entry.due_at.isoformat(),
             )
 
-        # 当场鼓励一句（"考试加油菇！"）：检测到值得鼓励的事时 LLM 才会给 ack
-        if result.immediate_ack:
+        # 当场鼓励一句（"考试加油菇！"）：检测到值得鼓励的事时 LLM 才会给 ack。
+        # live 模式下让 brain 独占"说话"——检测只静默排程，不抢着当场冒泡，
+        # 否则会在 brain 选择沉默的消息上突然开口，破坏 brain 的发言控制。
+        if result.immediate_ack and self.brain_mode != "live":
             await self._send_immediate_ack(message, result.immediate_ack)
 
     async def _send_immediate_ack(self, message: discord.Message, ack: str) -> None:
