@@ -116,6 +116,45 @@ async def test_aliases_track_renames():
 # 护栏 / 降级
 # ---------------------------------------------------------------------------
 
+async def test_discovered_aliases_merged():
+    llm = _FakeLLM({
+        "impression": "x", "facts": [], "one_liner": "y",
+        "relationship": "friend", "aliases": ["草神", "三铺"],
+    })
+    svc = _svc(llm)
+    d = await svc.generate_or_update(
+        recent_lines=["a"], reference_lines=["Bob：草神又寄了"], now=NOW, **_COMMON
+    )
+    assert "草神" in d.aliases and "三铺" in d.aliases
+    # 别人提到ta的话应被喂进 prompt
+    assert "别人提到ta" in llm.last_user_prompt
+
+
+async def test_aliases_accumulate_and_keep_existing():
+    svc = _svc(_FakeLLM({
+        "impression": "x", "facts": [], "one_liner": "y",
+        "relationship": "friend", "aliases": ["草神"],
+    }))
+    await svc.generate_or_update(recent_lines=["a"], now=NOW, **_COMMON)
+    # 第二轮只发现"三铺"，但已有的"草神"应保留
+    svc.llm_client = _FakeLLM({
+        "impression": "x2", "facts": [], "one_liner": "y2",
+        "relationship": "friend", "aliases": ["三铺"],
+    })
+    d = await svc.generate_or_update(recent_lines=["b"], now=NOW, **_COMMON)
+    assert "草神" in d.aliases and "三铺" in d.aliases
+
+
+async def test_display_name_never_an_alias():
+    svc = _svc(_FakeLLM({
+        "impression": "x", "facts": [], "one_liner": "y",
+        "relationship": "friend", "aliases": ["SANPUKO", "草神"],   # 含本名
+    }))
+    d = await svc.generate_or_update(recent_lines=["a"], now=NOW, **_COMMON)
+    assert "SANPUKO" not in d.aliases     # 本名不进别名
+    assert "草神" in d.aliases
+
+
 async def test_no_llm_returns_none():
     svc = _svc(None)
     d = await svc.generate_or_update(recent_lines=["a", "b"], now=NOW, **_COMMON)
@@ -190,6 +229,14 @@ async def test_one_liner_cache_refreshed_on_update():
 # ---------------------------------------------------------------------------
 # 仓库
 # ---------------------------------------------------------------------------
+
+def test_format_for_display_shows_all_chronicles():
+    # 展示时传入的全部相关大事记都要渲染出来（不再截断到 3 条）
+    d = MemberDossier(guild_id=1, user_id=1, display_name="X", impression="hi")
+    out = d.format_for_display(chronicles=[f"[2026-06-{i:02d}] e{i}" for i in range(1, 13)])
+    assert out.count("•") == 12
+    assert "相关大事记（12）" in out
+
 
 async def test_repo_delete_and_list():
     repo = MemberDossierRepository(None)
