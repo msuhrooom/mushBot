@@ -44,7 +44,9 @@ _CONFIDENCE_FULL_AT = 60.0
 _RELATIONSHIPS = ("stranger", "acquaintance", "friend", "close")
 # 喂给 LLM 的输入上限，控成本
 _MAX_RECENT_LINES = 60
+_MAX_REFERENCE_LINES = 25     # 别人提到ta的话，喂多少条给 LLM 发现别名
 _MAX_LINE_CHARS = 200
+_MAX_ALIASES = 8              # 一份档案最多留多少别名
 # brain 注入护栏：印象太薄（观察不够）就先不喂给 brain，免得拿不准的判断影响回复
 _ONE_LINER_MIN_CONFIDENCE = 0.15      # ≈ 观察满 9 条发言
 # one_liner 内存缓存 TTL：brain 每条消息都来取，靠它避免每条都查库
@@ -111,11 +113,18 @@ class MemberDossier:
             generated_at=doc.get("generated_at", datetime.utcnow()),
         )
 
-    def format_for_display(self) -> str:
-        """渲染成 `!wiki` 输出的可读文本。"""
+    def format_for_display(self, chronicles: Optional[list[str]] = None) -> str:
+        """渲染成 `!wiki` 输出的可读文本。
+
+        chronicles 给定时用它（cog 在展示时现查的"全部相关大事记"），否则退回
+        档案里存的快照 chronicle_refs。不在这里截断——长了交给 cog 分页。
+        """
+        chrons = chronicles if chronicles is not None else self.chronicle_refs
         lines = [f"📔 **{self.display_name}** 的群友档案"]
         if self.one_liner:
             lines.append(f"> {self.one_liner}")
+        if self.aliases:
+            lines.append(f"又名：{'、'.join(self.aliases)}")
         lines.append("")
         if self.impression:
             lines.append(self.impression)
@@ -127,10 +136,10 @@ class MemberDossier:
             "friend": "朋友", "close": "老熟人",
         }.get(self.relationship, self.relationship)
         meta = f"关系：{rel_cn}｜观察 {self.observed_messages} 条发言"
-        if self.chronicle_refs:
+        if chrons:
             lines.append("")
-            lines.append("📖 相关大事记")
-            for ref in self.chronicle_refs[:3]:
+            lines.append(f"📖 相关大事记（{len(chrons)}）")
+            for ref in chrons:
                 lines.append(f"• {ref}")
         lines.append("")
         lines.append(f"_{meta}_")
@@ -224,6 +233,9 @@ class MemberDossierService:
 - one_liner：一句话概括（≤20 字），菇菇平时聊天瞥一眼用，要抓住这人最鲜明的特点。
 - relationship：菇菇和这人的熟悉度，从 stranger / acquaintance / friend / close 里选一个\
 （参考已有关系和互动多少，别轻易跳到 close）。
+- aliases：别人对这个人的称呼/外号。**只从【别人提到ta】的话里发现**——看看其他群友\
+喊ta什么（昵称、外号、简称等），每个 2-8 字、去掉 @ 和标点。只收明显就是在叫这个人的，\
+拿不准就不收。把【已有别名】里仍然合理的一并保留。没有就给空数组。
 
 已有印象可能为空（新人）。信息很少时就老实写得简短、别硬编。
 严格输出 JSON（不要多余文字）：
@@ -231,7 +243,8 @@ class MemberDossierService:
   "impression": "……",
   "facts": ["…", "…"],
   "one_liner": "……",
-  "relationship": "stranger|acquaintance|friend|close"
+  "relationship": "stranger|acquaintance|friend|close",
+  "aliases": ["…"]
 }"""
 
     def __init__(
@@ -289,13 +302,15 @@ class MemberDossierService:
         recent_lines: list[str],
         chronicles: Optional[list[str]] = None,
         ltm_facts: Optional[list[str]] = None,
+        reference_lines: Optional[list[str]] = None,
         now: Optional[datetime] = None,
     ) -> Optional[MemberDossier]:
         """把一批输入合成/更新成一份档案并入库。
 
-        recent_lines: 这人最近的发言（每条一行，已去命令/空白）。
-        chronicles  : 这人相关的大事记文本（可空）。
-        ltm_facts   : 菇菇对这人的长期记忆碎片（可空）。
+        recent_lines   : 这人最近的发言（每条一行，已去命令/空白）。
+        chronicles     : 这人相关的大事记文本（可空）。
+        ltm_facts      : 菇菇对这人的长期记忆碎片（可空）。
+        reference_lines: 别人提到ta时说的话，用来发现别人对ta的称呼/外号（可空）。
         无 LLM / 无发言 → 不动，返回 None。
         """
         if not self.llm_client or not self.llm_client.is_available:
@@ -314,6 +329,7 @@ class MemberDossierService:
                 recent_lines=recent_lines,
                 chronicles=chronicles or [],
                 ltm_facts=ltm_facts or [],
+                reference_lines=reference_lines or [],
                 existing=existing,
             )
         except Exception as exc:
@@ -328,6 +344,7 @@ class MemberDossierService:
         relationship = (data.get("relationship") or "").strip().lower()
         if relationship not in _RELATIONSHIPS:
             relationship = existing.relationship if existing else "stranger"
+        discovered_aliases = [str(a).strip() for a in data.get("aliases", []) if str(a).strip()]
 
         observed = (existing.observed_messages if existing else 0) + len(recent_lines)
         dossier = MemberDossier(
@@ -338,7 +355,7 @@ class MemberDossierService:
             facts=facts,
             one_liner=one_liner,
             relationship=relationship,
-            aliases=self._merge_aliases(existing, display_name),
+            aliases=self._merge_aliases(existing, display_name, discovered_aliases),
             chronicle_refs=(chronicles or [])[:5],
             observed_messages=observed,
             confidence=min(1.0, observed / _CONFIDENCE_FULL_AT),
@@ -363,18 +380,25 @@ class MemberDossierService:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _merge_aliases(existing: Optional[MemberDossier], display_name: str) -> list[str]:
-        """把曾用名并进 aliases（去重、保序、限量）。"""
+    def _merge_aliases(
+        existing: Optional[MemberDossier],
+        display_name: str,
+        discovered: Optional[list[str]] = None,
+    ) -> list[str]:
+        """合并别名：已有别名 + 曾用名 + 本轮从别人那儿发现的称呼（去重、保序、限量）。"""
         names: list[str] = list(existing.aliases) if existing else []
         if existing and existing.display_name and existing.display_name != display_name:
             names.append(existing.display_name)
+        if discovered:
+            names.extend(discovered)
         seen: set[str] = set()
         out: list[str] = []
         for n in names:
+            n = (n or "").strip()
             if n and n != display_name and n not in seen:
                 seen.add(n)
                 out.append(n)
-        return out[:5]
+        return out[:_MAX_ALIASES]
 
     async def _llm_synthesize(
         self,
@@ -383,6 +407,7 @@ class MemberDossierService:
         recent_lines: list[str],
         chronicles: list[str],
         ltm_facts: list[str],
+        reference_lines: list[str],
         existing: Optional[MemberDossier],
     ) -> dict[str, Any]:
         lines = [ln[:_MAX_LINE_CHARS] for ln in recent_lines[-_MAX_RECENT_LINES:]]
@@ -391,12 +416,20 @@ class MemberDossierService:
             parts.append(f"\n【已有印象】\n{existing.impression}")
         if existing and existing.facts:
             parts.append(f"\n【已知标签】{' / '.join(existing.facts)}")
+        if existing and existing.aliases:
+            parts.append(f"\n【已有别名】{' / '.join(existing.aliases)}")
         if existing and existing.relationship:
             parts.append(f"\n【目前关系】{existing.relationship}")
         if ltm_facts:
             parts.append("\n【菇菇记得的事】\n" + "\n".join(f"- {f}" for f in ltm_facts[:8]))
         if chronicles:
             parts.append("\n【相关大事记】\n" + "\n".join(f"- {c}" for c in chronicles[:5]))
+        if reference_lines:
+            refs = [r[:_MAX_LINE_CHARS] for r in reference_lines[-_MAX_REFERENCE_LINES:]]
+            parts.append(
+                "\n【别人提到ta时说的话】（用来发现别人对ta的称呼/外号）\n"
+                + "\n".join(f"- {r}" for r in refs)
+            )
         parts.append("\n【最近发言】\n" + "\n".join(lines))
         parts.append("\n请综合以上更新这份档案，按格式输出 JSON。")
         user_prompt = "\n".join(parts)

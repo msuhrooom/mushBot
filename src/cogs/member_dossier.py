@@ -45,12 +45,142 @@ ONDEMAND_LOOKBACK_DAYS = 14      # !wiki 当场攒档案时回看的天数
 ONDEMAND_MIN_MESSAGES = 3        # 当场攒档案的最低发言数
 MAX_MESSAGES_PER_CHANNEL = 500   # 每频道每次最多拉多少条
 MAX_MSG_LEN = 200                # 单条消息截断
+MAX_MENTION_LINES = 25           # 每人最多留多少条"别人提到ta"的话（发现别名用）
+MIN_NAME_MATCH_LEN = 2           # 名字至少这么长才用于文本匹配，避免误命中
 
 # !wiki_init 一次性铺底：回看更久、每频道拉更多，但仍有上限防失控
 INIT_LOOKBACK_DAYS = 60          # 铺底时回看的天数
 INIT_PER_CHANNEL_LIMIT = 800     # 铺底时每频道最多拉多少条
 INIT_MIN_MESSAGES = 5            # 铺底时纳入档案的最低发言数
 INIT_MAX_MEMBERS = 100           # 铺底时最多给多少人建档（控 LLM 成本）
+
+PAGE_CHAR_LIMIT = 1800           # 单页字符上限（Discord 单条消息 2000，留余量）
+DISPLAY_CHRONICLE_LIMIT = 30     # !wiki 展示时最多现查多少条相关大事记
+DISPLAY_CHRONICLE_DAYS = 365     # 现查相关大事记回看的天数
+
+
+def _build_buckets(
+    messages: list[tuple[int, str, str, set[int]]],
+    *,
+    only_user_id: Optional[int] = None,
+) -> dict[int, dict]:
+    """把扁平消息整理成按成员分桶的输入。
+
+    messages: 按时间正序的 (author_id, author_name, content, mentioned_ids)。
+    每桶 = {"name", "lines"(本人发言), "mentions"(别人提到ta的话，用于发现别名)}。
+
+    "别人提到ta"判定：消息 @ 了ta，或正文里出现了ta的名字（只用发过言的成员名，
+    他们才会建档；名字至少 MIN_NAME_MATCH_LEN 长，减少误命中）。纯函数，便于单测。
+    """
+    id_to_name: dict[int, str] = {}
+    for aid, aname, _content, _mentioned in messages:
+        if aname:
+            id_to_name[aid] = aname
+    name_index = {
+        n.lower(): uid for uid, n in id_to_name.items()
+        if len(n) >= MIN_NAME_MATCH_LEN
+    }
+
+    buckets: dict[int, dict] = defaultdict(
+        lambda: {"name": "", "lines": [], "mentions": []}
+    )
+    for aid, aname, content, mentioned in messages:
+        # 本人发言
+        if only_user_id is None or aid == only_user_id:
+            b = buckets[aid]
+            b["name"] = aname
+            b["lines"].append(content)
+        # 别人提到的人（别名发现素材）：@ 的 + 正文里点了名字的
+        referenced = {mid for mid in mentioned if mid != aid}
+        lc = content.lower()
+        for name_l, uid in name_index.items():
+            if uid != aid and name_l in lc:
+                referenced.add(uid)
+        for uid in referenced:
+            if only_user_id is not None and uid != only_user_id:
+                continue
+            b = buckets[uid]
+            if not b["name"]:
+                b["name"] = id_to_name.get(uid, "")
+            if aname and len(b["mentions"]) < MAX_MENTION_LINES:
+                b["mentions"].append(f"{aname}：{content}")
+    return buckets
+
+
+def _paginate_text(text: str, *, limit: int = PAGE_CHAR_LIMIT) -> list[str]:
+    """按行把长文本切成若干页，每页不超过 limit 字符。"""
+    pages: list[str] = []
+    buf: list[str] = []
+    size = 0
+    for line in text.split("\n"):
+        if len(line) > limit:                       # 极端长的单行，硬切
+            line = line[: limit - 1] + "…"
+        if buf and size + len(line) + 1 > limit:
+            pages.append("\n".join(buf))
+            buf, size = [], 0
+        buf.append(line)
+        size += len(line) + 1
+    if buf:
+        pages.append("\n".join(buf))
+    return pages or [text]
+
+
+class DossierPaginator(discord.ui.View):
+    """!wiki 档案过长时的翻页 View（◀ ▶）。只有发起人能翻页。"""
+
+    def __init__(self, pages: list[str], *, requester_id: int) -> None:
+        super().__init__(timeout=180)
+        self.pages = pages
+        self.requester_id = requester_id
+        self.index = 0
+        self.message: Optional[discord.Message] = None
+        self._sync()
+
+    def render(self) -> str:
+        return f"{self.pages[self.index]}\n\n_第 {self.index + 1}/{len(self.pages)} 页_"
+
+    def _sync(self) -> None:
+        for child in self.children:
+            cid = getattr(child, "custom_id", None)
+            if cid == "dossier_prev":
+                child.disabled = self.index <= 0
+            elif cid == "dossier_next":
+                child.disabled = self.index >= len(self.pages) - 1
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.requester_id:
+            await interaction.response.send_message(
+                "这页是别人翻开的，自己 `!wiki` 一下看菇～", ephemeral=True
+            )
+            return False
+        return True
+
+    # 注：pycord 的 button callback 签名是 (self, button, interaction)
+    @discord.ui.button(label="◀ 上一页", style=discord.ButtonStyle.secondary,
+                       custom_id="dossier_prev")
+    async def prev_button(
+        self, button: discord.ui.Button, interaction: discord.Interaction
+    ) -> None:
+        self.index = max(0, self.index - 1)
+        self._sync()
+        await interaction.response.edit_message(content=self.render(), view=self)
+
+    @discord.ui.button(label="▶ 下一页", style=discord.ButtonStyle.secondary,
+                       custom_id="dossier_next")
+    async def next_button(
+        self, button: discord.ui.Button, interaction: discord.Interaction
+    ) -> None:
+        self.index = min(len(self.pages) - 1, self.index + 1)
+        self._sync()
+        await interaction.response.edit_message(content=self.render(), view=self)
+
+    async def on_timeout(self) -> None:
+        self.clear_items()
+        if self.message:
+            try:
+                await self.message.edit(view=self)
+            except Exception:
+                pass
 
 
 class MemberDossierCog(commands.Cog):
@@ -106,13 +236,20 @@ class MemberDossierCog(commands.Cog):
         logger.info("[dossier] updating %d members in guild %s", len(active), guild.name)
         for uid, info in active:
             try:
-                await self._update_one(guild.id, uid, info["name"], info["lines"])
+                await self._update_one(
+                    guild.id, uid, info["name"], info["lines"], info["mentions"]
+                )
             except Exception:
                 logger.exception("[dossier] update failed for %s in %s", uid, guild.name)
             await asyncio.sleep(THROTTLE_SECONDS)
 
     async def _update_one(
-        self, guild_id: int, user_id: int, display_name: str, lines: list[str]
+        self,
+        guild_id: int,
+        user_id: int,
+        display_name: str,
+        lines: list[str],
+        references: Optional[list[str]] = None,
     ) -> Optional[object]:
         chronicles = await self._chronicles(guild_id, user_id, display_name)
         ltm_facts = await self._ltm_facts(user_id)
@@ -123,6 +260,7 @@ class MemberDossierCog(commands.Cog):
             recent_lines=lines,
             chronicles=chronicles,
             ltm_facts=ltm_facts,
+            reference_lines=references or [],
         )
 
     # ------------------------------------------------------------------
@@ -144,14 +282,14 @@ class MemberDossierCog(commands.Cog):
 
         dossier = await self.service.get(ctx.guild.id, member.id)
         if dossier and dossier.impression:
-            await ctx.send(dossier.format_for_display())
+            await self._send_dossier(ctx, dossier)
             return
 
         # 还没有档案 → 当场攒一份（显式命令，值得等几秒）
         async with ctx.typing():
             dossier = await self._build_on_demand(ctx.guild, member)
         if dossier and dossier.impression:
-            await ctx.send(dossier.format_for_display())
+            await self._send_dossier(ctx, dossier)
         else:
             await ctx.send(
                 f"还不太了解 {member.display_name} 菇～（最近发言太少，多冒泡几次再来看看）"
@@ -167,7 +305,7 @@ class MemberDossierCog(commands.Cog):
         async with ctx.typing():
             dossier = await self._build_on_demand(ctx.guild, member)
         if dossier and dossier.impression:
-            await ctx.send("🔄 已更新\n\n" + dossier.format_for_display())
+            await self._send_dossier(ctx, dossier, prefix="🔄 已更新\n\n")
         else:
             await ctx.send(f"没攒成（{member.display_name} 最近发言太少或 LLM 不可用）")
 
@@ -232,7 +370,9 @@ class MemberDossierCog(commands.Cog):
                     skipped += 1
                     continue
             try:
-                d = await self._update_one(ctx.guild.id, uid, info["name"], info["lines"])
+                d = await self._update_one(
+                    ctx.guild.id, uid, info["name"], info["lines"], info["mentions"]
+                )
                 if d:
                     done += 1
                 else:
@@ -268,8 +408,31 @@ class MemberDossierCog(commands.Cog):
         if not info or len(info["lines"]) < ONDEMAND_MIN_MESSAGES:
             return None
         return await self._update_one(
-            guild.id, member.id, member.display_name, info["lines"]
+            guild.id, member.id, member.display_name, info["lines"], info["mentions"]
         )
+
+    async def _send_dossier(
+        self, ctx: commands.Context, dossier, *, prefix: str = ""
+    ) -> None:
+        """展示一份档案：现查全部相关大事记，长了就翻页。"""
+        names = [dossier.display_name, *dossier.aliases]
+        try:
+            entries = await self.chronicle_service.repository.list_for_participant(
+                dossier.guild_id, names,
+                days=DISPLAY_CHRONICLE_DAYS, limit=DISPLAY_CHRONICLE_LIMIT,
+            )
+            chronicles = [e.format_for_prompt() for e in entries]
+        except Exception:
+            logger.exception("[dossier] chronicle lookup failed for display")
+            chronicles = dossier.chronicle_refs   # 退回快照
+
+        text = prefix + dossier.format_for_display(chronicles=chronicles)
+        pages = _paginate_text(text)
+        if len(pages) == 1:
+            await ctx.send(pages[0])
+            return
+        view = DossierPaginator(pages, requester_id=ctx.author.id)
+        view.message = await ctx.send(view.render(), view=view)
 
     async def _chronicles(
         self, guild_id: int, user_id: int, display_name: str
@@ -304,15 +467,16 @@ class MemberDossierCog(commands.Cog):
         per_channel_limit: int = MAX_MESSAGES_PER_CHANNEL,
         newest_first: bool = False,
     ) -> dict[int, dict]:
-        """拉最近 N 天公开频道发言，按发言人 id 分桶。
+        """拉最近 N 天公开频道发言，整理成按成员分桶的档案输入。
 
-        返回 {user_id: {"name": display_name, "lines": [content, ...]}}，
-        每人的 lines 始终按时间从旧到新（synth 取末尾 N 条＝最近的）。
-        only_user_id 给定时只收集这个人（!wiki 当场攒档案用）。
+        返回 {user_id: {"name", "lines"(本人发言), "mentions"(别人提到ta的话)}}，
+        lines/mentions 始终按时间从旧到新（synth 取末尾 N 条＝最近的）。
+        only_user_id 给定时只为这个人建桶（但仍扫全部消息，才能收集别人对ta的称呼）。
         newest_first=True 时按最近优先拉取（铺底/长窗口下偏向近期，再翻回正序）。
         """
         since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
-        buckets: dict[int, dict] = defaultdict(lambda: {"name": "", "lines": []})
+        # 扁平收集：(author_id, author_name, content, mentioned_ids)
+        flat: list[tuple[int, str, str, set[int]]] = []
 
         for channel in guild.text_channels:
             if not is_public_channel(channel):
@@ -327,21 +491,27 @@ class MemberDossierCog(commands.Cog):
                 ):
                     if msg.author.bot:
                         continue
-                    if only_user_id is not None and msg.author.id != only_user_id:
-                        continue
                     content = msg.content.strip()
                     if not content or content.startswith(("!", "/", ".")):
                         continue
-                    bucket = buckets[msg.author.id]
-                    bucket["name"] = msg.author.display_name
-                    bucket["lines"].append(content[:MAX_MSG_LEN])
+                    # 把 <@id> 换成名字，让"别人怎么称呼ta"在正文里可读、可发现
+                    mentioned: set[int] = set()
+                    for u in msg.mentions:
+                        if getattr(u, "bot", False):
+                            continue
+                        mentioned.add(u.id)
+                        content = content.replace(
+                            f"<@{u.id}>", u.display_name
+                        ).replace(f"<@!{u.id}>", u.display_name)
+                    flat.append(
+                        (msg.author.id, msg.author.display_name, content[:MAX_MSG_LEN], mentioned)
+                    )
             except (discord.Forbidden, discord.HTTPException) as exc:
                 logger.debug("[dossier] cannot read #%s: %s", channel.name, exc)
                 continue
 
-        # newest_first 下每桶是新→旧，翻回旧→新，保证 synth 的"末尾＝最近"语义一致
+        # newest_first 下是新→旧，翻回旧→新，保证 synth 的"末尾＝最近"语义一致
         if newest_first:
-            for bucket in buckets.values():
-                bucket["lines"].reverse()
+            flat.reverse()
 
-        return buckets
+        return _build_buckets(flat, only_user_id=only_user_id)
