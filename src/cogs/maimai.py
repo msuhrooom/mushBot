@@ -14,8 +14,6 @@
     - services/maimai_b50_image.py    : Pillow 渲染 B50 图
 """
 
-from __future__ import annotations
-
 import io
 import logging
 from typing import Optional
@@ -98,25 +96,56 @@ class MaimaiCog(commands.Cog):
         else:
             await ctx.respond("你本来就没绑定好友码。", ephemeral=True)
 
+    async def _resolve_friend_code(
+        self, ctx: discord.ApplicationContext, target: str
+    ) -> Optional[int]:
+        """把 b50 的可选参数解析成好友码。解析不出时直接回复用户并返回 None。
+
+        - 空          -> 查自己绑定的
+        - @提及/用户ID -> 查那个 Discord 用户绑定的
+        - 15 位数字   -> 当作好友码直接用
+        """
+        if not target:
+            code = await self.service.get_friend_code(ctx.author.id)
+            if code is None:
+                await ctx.respond("你还没绑定好友码，用 `/mai link` 绑定。", ephemeral=True)
+            return code
+
+        digits = "".join(ch for ch in target if ch.isdigit())
+        is_mention = "<@" in target
+        # Discord 雪花 ID 是 17-19 位；舞萌好友码是 15 位
+        if is_mention or (digits and len(digits) >= 17):
+            if not digits:
+                await ctx.respond("没认出要查的人，试试直接 @ 或填好友码。", ephemeral=True)
+                return None
+            code = await self.service.get_friend_code(int(digits))
+            if code is None:
+                await ctx.respond("那个人还没绑定好友码。", ephemeral=True)
+            return code
+        if digits:
+            return int(digits)
+        await ctx.respond("填 `@某人` 或好友码，或留空查自己。", ephemeral=True)
+        return None
+
     # ------------------------------- b50 --------------------------------
     @mai.command(name="b50", description="查询舞萌 DX Best 50")
     async def b50(
         self,
         ctx: discord.ApplicationContext,
-        user: discord.Option(discord.Member, "要查的人（默认查自己）", required=False) = None,  # type: ignore[valid-type]
+        # 用 string 参数而非 Member 参数：规避 pycord 对 user 类型 option 的 issubclass bug，
+        # 顺便更灵活——可 @某人、可直接填好友码、留空查自己。
+        target: discord.Option(  # type: ignore[valid-type]
+            str, "@某人 或 直接填好友码；留空查自己", required=False, default=""
+        ),
     ) -> None:
         warn = self._require_configured()
         if warn:
             await ctx.respond(warn, ephemeral=True)
             return
 
-        target = user or ctx.author
-        friend_code = await self.service.get_friend_code(target.id)
+        friend_code = await self._resolve_friend_code(ctx, (target or "").strip())
         if friend_code is None:
-            who = "你" if target.id == ctx.author.id else target.display_name
-            hint = "用 `/mai link` 绑定好友码" if target.id == ctx.author.id else "让 ta 先绑定好友码"
-            await ctx.respond(f"{who}还没绑定好友码，{hint}。", ephemeral=True)
-            return
+            return  # _resolve_friend_code 已回复原因
 
         await ctx.defer()
         try:
