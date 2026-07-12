@@ -54,6 +54,10 @@ jobs:
       SEARCH_ACTION_ENABLED: ${{ vars.SEARCH_ACTION_ENABLED }}
       VISION_API_KEY: ${{ secrets.VISION_API_KEY }}
       VISION_MODEL: ${{ vars.VISION_MODEL }}
+      MAIMAI_LXNS_TOKEN: ${{ secrets.MAIMAI_LXNS_TOKEN }}
+      DEBUG_GUILDS: ${{ vars.DEBUG_GUILDS }}
+      MAIMAI_RESOURCE_DIR: ${{ vars.MAIMAI_RESOURCE_DIR }}
+      MAIMAI_B50_THEME: ${{ vars.MAIMAI_B50_THEME }}
 
     steps:
       - name: Check out repository
@@ -154,6 +158,18 @@ jobs:
             fi
             if [ -n "${VISION_MODEL:-}" ]; then
               printf 'VISION_MODEL=%s\n' "$VISION_MODEL"
+            fi
+            if [ -n "${MAIMAI_LXNS_TOKEN:-}" ]; then
+              printf 'MAIMAI_LXNS_TOKEN=%s\n' "$MAIMAI_LXNS_TOKEN"
+            fi
+            if [ -n "${DEBUG_GUILDS:-}" ]; then
+              printf 'DEBUG_GUILDS=%s\n' "$DEBUG_GUILDS"
+            fi
+            if [ -n "${MAIMAI_RESOURCE_DIR:-}" ]; then
+              printf 'MAIMAI_RESOURCE_DIR=%s\n' "$MAIMAI_RESOURCE_DIR"
+            fi
+            if [ -n "${MAIMAI_B50_THEME:-}" ]; then
+              printf 'MAIMAI_B50_THEME=%s\n' "$MAIMAI_B50_THEME"
             fi
           } > "$temp_env"
 

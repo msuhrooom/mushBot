@@ -23,3 +23,9 @@ src/data/*.jsonl
 *.backup
 models/
 *.zip
+*.7z
+
+# maimai：官方素材包（SEGA 版权，勿提交）+ 曲绘/头像缓存
+data/maimai/resource/
+data/maimai/jackets/
+data/maimai/portrait/

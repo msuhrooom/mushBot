@@ -21,7 +21,14 @@ def create_bot(cfg) -> commands.Bot:
     """Create and configure the bot instance."""
     intents = discord.Intents.default()
     intents.message_content = True
-    bot = commands.Bot(command_prefix=cfg.prefix, intents=intents, help_command=None)
+    # debug_guilds 非空时，slash 命令只注册到这些服务器，改动秒生效（调试期强烈建议配）；
+    # 为空则走全局注册，最长要 1 小时才在所有服务器铺开。
+    bot = commands.Bot(
+        command_prefix=cfg.prefix,
+        intents=intents,
+        help_command=None,
+        debug_guilds=list(cfg.debug_guilds) or None,
+    )
     return bot
 
 

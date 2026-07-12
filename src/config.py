@@ -56,6 +56,14 @@ class Config:
     heartbeat_self_quiet_hours: int = 2      # 菇菇这么久内说过话就不主动
     heartbeat_eval_cooldown_minutes: int = 60  # 同频道两次 LLM 决策的最小间隔（控成本）
     heartbeat_max_per_channel_per_day: int = 1  # 每频道每天最多主动开口几次
+    # maimai DX 查分（落雪咖啡屋 LXNS 开发者 API）
+    maimai_lxns_token: str = ""          # LXNS 开发者 API 密钥（Authorization 头）
+    maimai_font_path: str = ""           # 自绘版 B50 图用的 CJK 字体路径；空则自动探测系统字体
+    # 官方素材包目录（有则用贴图版渲染，还原官方观感；没有则回退自绘版）
+    maimai_resource_dir: str = ""        # 指向解压出的 static 目录；空=data_dir/maimai/resource
+    maimai_b50_theme: str = "prism_plus" # 素材包主题子目录名
+    # Slash 命令：填了服务器 ID（逗号分隔）就只对这些服务器注册，秒生效；空=全局注册（最长 1 小时铺开）
+    debug_guilds: tuple[int, ...] = ()
 
 
 def load_config() -> Config:
@@ -209,6 +217,16 @@ def load_config() -> Config:
     heartbeat_eval_cooldown_minutes = _int("HEARTBEAT_EVAL_COOLDOWN_MINUTES", 60)
     heartbeat_max_per_channel_per_day = _int("HEARTBEAT_MAX_PER_CHANNEL_PER_DAY", 1)
 
+    maimai_lxns_token = os.getenv("MAIMAI_LXNS_TOKEN", "").strip()
+    maimai_font_path = os.getenv("MAIMAI_FONT_PATH", "").strip()
+    maimai_resource_dir = os.getenv("MAIMAI_RESOURCE_DIR", "").strip()
+    maimai_b50_theme = os.getenv("MAIMAI_B50_THEME", "prism_plus").strip() or "prism_plus"
+    debug_guilds = tuple(
+        int(part.strip())
+        for part in os.getenv("DEBUG_GUILDS", "").split(",")
+        if part.strip().lstrip("-").isdigit()
+    )
+
     return Config(
         token=token,
         prefix=prefix,
@@ -251,4 +269,9 @@ def load_config() -> Config:
         heartbeat_self_quiet_hours=max(0, heartbeat_self_quiet_hours),
         heartbeat_eval_cooldown_minutes=max(0, heartbeat_eval_cooldown_minutes),
         heartbeat_max_per_channel_per_day=max(1, heartbeat_max_per_channel_per_day),
+        maimai_lxns_token=maimai_lxns_token,
+        maimai_font_path=maimai_font_path,
+        maimai_resource_dir=maimai_resource_dir,
+        maimai_b50_theme=maimai_b50_theme,
+        debug_guilds=debug_guilds,
     )

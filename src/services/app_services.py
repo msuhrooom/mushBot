@@ -17,6 +17,13 @@ from services.member_dossier_service import (
 )
 from services.heartbeat_service import HeartbeatService
 from services.lore_service import LoreService
+from services.maimai_service import (
+    LxnsClient,
+    MaimaiBindingRepository,
+    MaimaiService,
+)
+from services.maimai_b50_image import B50Renderer
+from services.maimai_b50_pack import B50PackRenderer
 from services.memory_recall import MemoryRecallService
 from services.memory_manager import get_memory_manager, MemoryManager
 from services.mongodb_manager import MongoDBManager
@@ -85,6 +92,9 @@ class AppServices:
     chronicle_service: ChronicleService
     followup_service: FollowupService
     member_dossier_service: MemberDossierService
+    maimai_service: MaimaiService
+    maimai_b50_renderer: B50Renderer
+    maimai_b50_pack_renderer: Optional[B50PackRenderer]
     heartbeat_service: HeartbeatService
     image_describer: Optional[ImageDescriber]
     search_tool_service: SearchToolService
@@ -106,6 +116,7 @@ class AppServices:
         await self.chronicle_service.repository.setup_indexes()
         await self.followup_service.repository.setup_indexes()
         await self.member_dossier_service.repository.setup_indexes()
+        await self.maimai_service.repository.setup_indexes()
 
 
 def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
@@ -165,6 +176,26 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         repository=member_dossier_repository,
         llm_client=llm_client,
     )
+    maimai_service = MaimaiService(
+        client=LxnsClient(cfg.maimai_lxns_token),
+        repository=MaimaiBindingRepository(mongo),
+    )
+    maimai_cache_dir = os.path.join(cfg.data_dir, "maimai")
+    maimai_b50_renderer = B50Renderer(
+        cache_dir=maimai_cache_dir,
+        font_path=cfg.maimai_font_path,
+    )
+    # 有官方素材包就用贴图版（还原官方观感），否则保持 None、上层回退自绘版
+    maimai_resource_dir = cfg.maimai_resource_dir or os.path.join(maimai_cache_dir, "resource")
+    maimai_b50_pack_renderer: Optional[B50PackRenderer] = None
+    if os.path.isdir(maimai_resource_dir):
+        candidate = B50PackRenderer(
+            resource_dir=maimai_resource_dir,
+            cache_dir=maimai_cache_dir,
+            theme=cfg.maimai_b50_theme,
+        )
+        if candidate.available:
+            maimai_b50_pack_renderer = candidate
     followup_repository = FollowupRepository(mongo)
     followup_service = FollowupService(
         repository=followup_repository,
@@ -272,6 +303,9 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         chronicle_service=chronicle_service,
         followup_service=followup_service,
         member_dossier_service=member_dossier_service,
+        maimai_service=maimai_service,
+        maimai_b50_renderer=maimai_b50_renderer,
+        maimai_b50_pack_renderer=maimai_b50_pack_renderer,
         heartbeat_service=heartbeat_service,
         image_describer=image_describer,
         search_tool_service=search_tool_service,
