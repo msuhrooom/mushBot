@@ -19,6 +19,7 @@ from .member_dossier import MemberDossierCog
 from .heartbeat import HeartbeatCog
 from .lore import LoreCog
 from .maimai import MaimaiCog
+from .ongeki import OngekiCog
 
 async def register_cogs(bot: commands.Bot, cfg: Config, services: AppServices | None = None) -> None:
     """Register all cogs with the bot."""
@@ -69,6 +70,11 @@ def _build_cogs(
         ),
         *(
             [MaimaiCog(bot, cfg, services)]
+            if services is not None
+            else []
+        ),
+        *(
+            [OngekiCog(bot, cfg, services)]
             if services is not None
             else []
         ),

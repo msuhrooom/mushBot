@@ -22,6 +22,7 @@ from services.maimai_service import (
     MaimaiBindingRepository,
     MaimaiService,
 )
+from services.ongeki_service import OngekiBindingRepository, OngekiService
 from services.maimai_b50_image import B50Renderer
 from services.maimai_b50_pack import B50PackRenderer
 from services.memory_recall import MemoryRecallService
@@ -95,6 +96,7 @@ class AppServices:
     maimai_service: MaimaiService
     maimai_b50_renderer: B50Renderer
     maimai_b50_pack_renderer: Optional[B50PackRenderer]
+    ongeki_service: OngekiService
     heartbeat_service: HeartbeatService
     image_describer: Optional[ImageDescriber]
     search_tool_service: SearchToolService
@@ -117,6 +119,7 @@ class AppServices:
         await self.followup_service.repository.setup_indexes()
         await self.member_dossier_service.repository.setup_indexes()
         await self.maimai_service.repository.setup_indexes()
+        await self.ongeki_service.repository.setup_indexes()
 
 
 def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
@@ -179,6 +182,10 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
     maimai_service = MaimaiService(
         client=LxnsClient(cfg.maimai_lxns_token),
         repository=MaimaiBindingRepository(mongo),
+    )
+    ongeki_service = OngekiService(
+        api_base=cfg.ongeki_b110_api,
+        repository=OngekiBindingRepository(mongo),
     )
     maimai_cache_dir = os.path.join(cfg.data_dir, "maimai")
     maimai_b50_renderer = B50Renderer(
@@ -306,6 +313,7 @@ def build_app_services(cfg: Config, mongo: MongoDBManager) -> AppServices:
         maimai_service=maimai_service,
         maimai_b50_renderer=maimai_b50_renderer,
         maimai_b50_pack_renderer=maimai_b50_pack_renderer,
+        ongeki_service=ongeki_service,
         heartbeat_service=heartbeat_service,
         image_describer=image_describer,
         search_tool_service=search_tool_service,

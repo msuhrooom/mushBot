@@ -62,6 +62,8 @@ class Config:
     # 官方素材包目录（有则用贴图版渲染，还原官方观感；没有则回退自绘版）
     maimai_resource_dir: str = ""        # 指向解压出的 static 目录；空=data_dir/maimai/resource
     maimai_b50_theme: str = "prism_plus" # 素材包主题子目录名
+    # ONGEKI b110 查分：自建渲染服务地址（GET /player/{uid}、/b110/{uid}.png）
+    ongeki_b110_api: str = ""            # 如 http://127.0.0.1:8090 或 https://api.msuhrooom.com/ongeki-b110
     # Slash 命令：填了服务器 ID（逗号分隔）就只对这些服务器注册，秒生效；空=全局注册（最长 1 小时铺开）
     debug_guilds: tuple[int, ...] = ()
 
@@ -221,6 +223,7 @@ def load_config() -> Config:
     maimai_font_path = os.getenv("MAIMAI_FONT_PATH", "").strip()
     maimai_resource_dir = os.getenv("MAIMAI_RESOURCE_DIR", "").strip()
     maimai_b50_theme = os.getenv("MAIMAI_B50_THEME", "prism_plus").strip() or "prism_plus"
+    ongeki_b110_api = os.getenv("ONGEKI_B110_API", "").strip().rstrip("/")
     debug_guilds = tuple(
         int(part.strip())
         for part in os.getenv("DEBUG_GUILDS", "").split(",")
@@ -273,5 +276,6 @@ def load_config() -> Config:
         maimai_font_path=maimai_font_path,
         maimai_resource_dir=maimai_resource_dir,
         maimai_b50_theme=maimai_b50_theme,
+        ongeki_b110_api=ongeki_b110_api,
         debug_guilds=debug_guilds,
     )
