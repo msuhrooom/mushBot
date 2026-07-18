@@ -30,9 +30,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r src/requirements.txt
+          python -m pip install pytest pytest-asyncio
 
       - name: Compile source
         run: python -m compileall src
+
+      - name: Test ONGEKI startup integration
+        run: python -m pytest -q tests/test_ongeki_service.py
 
   deploy:
     name: Deploy
@@ -58,6 +62,7 @@ jobs:
       DEBUG_GUILDS: ${{ vars.DEBUG_GUILDS }}
       MAIMAI_RESOURCE_DIR: ${{ vars.MAIMAI_RESOURCE_DIR }}
       MAIMAI_B50_THEME: ${{ vars.MAIMAI_B50_THEME }}
+      ONGEKI_B110_API: ${{ vars.ONGEKI_B110_API }}
 
     steps:
       - name: Check out repository
@@ -170,6 +175,9 @@ jobs:
             fi
             if [ -n "${MAIMAI_B50_THEME:-}" ]; then
               printf 'MAIMAI_B50_THEME=%s\n' "$MAIMAI_B50_THEME"
+            fi
+            if [ -n "${ONGEKI_B110_API:-}" ]; then
+              printf 'ONGEKI_B110_API=%s\n' "$ONGEKI_B110_API"
             fi
           } > "$temp_env"
 
