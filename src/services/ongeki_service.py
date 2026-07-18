@@ -93,7 +93,7 @@ class OngekiService:
 
     def __init__(self, *, api_base: str, repository: OngekiBindingRepository, timeout: float = 45.0) -> None:
         self.api_base = (api_base or "").rstrip("/")
-        self.repo = repository
+        self.repository = repository
         self.timeout = timeout
 
     @property
@@ -101,7 +101,7 @@ class OngekiService:
         return bool(self.api_base)
 
     async def setup(self) -> None:
-        await self.repo.setup_indexes()
+        await self.repository.setup_indexes()
 
     async def _get(self, path: str) -> httpx.Response:
         async with httpx.AsyncClient(timeout=self.timeout) as client:
@@ -122,14 +122,14 @@ class OngekiService:
 
     async def bind(self, user_id: int, uid: int) -> OngekiPlayer:
         player = await self.fetch_player(uid)  # 先校验
-        await self.repo.set(user_id, uid)
+        await self.repository.set(user_id, uid)
         return player
 
     async def unbind(self, user_id: int) -> bool:
-        return await self.repo.delete(user_id)
+        return await self.repository.delete(user_id)
 
     async def get_uid(self, user_id: int) -> Optional[int]:
-        return await self.repo.get(user_id)
+        return await self.repository.get(user_id)
 
     async def fetch_b110_png(self, uid: int) -> bytes:
         try:

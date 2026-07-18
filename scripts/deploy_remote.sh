@@ -129,11 +129,24 @@ fi
 
 pm2 save
 
-sleep 5
-status="$(pm2 jlist | APP_NAME="$APP_NAME" python -c 'import json, os, sys; apps=json.load(sys.stdin); app=next((item for item in apps if item.get("name") == os.environ["APP_NAME"]), None); print(app.get("pm2_env", {}).get("status", "missing") if app else "missing")')"
+# Loading the speech models takes several seconds. Wait long enough to catch a
+# startup crash instead of accepting PM2's brief "online" state between restarts.
+sleep 15
+health="$(pm2 jlist | APP_NAME="$APP_NAME" python -c '
+import json, os, sys, time
+apps = json.load(sys.stdin)
+app = next((item for item in apps if item.get("name") == os.environ["APP_NAME"]), None)
+if not app:
+    print("missing 0")
+else:
+    env = app.get("pm2_env", {})
+    uptime_ms = max(0, int(time.time() * 1000) - int(env.get("pm_uptime", 0)))
+    print(env.get("status", "missing"), uptime_ms)
+')"
+read -r status uptime_ms <<<"$health"
 
-if [[ "$status" != "online" ]]; then
-    echo "PM2 app '$APP_NAME' is not online. Current status: $status"
+if [[ "$status" != "online" || "$uptime_ms" -lt 12000 ]]; then
+    echo "PM2 app '$APP_NAME' failed its stability check. Status: $status, uptime: ${uptime_ms}ms"
     pm2 logs "$APP_NAME" --lines 120 --nostream || true
     exit 1
 fi
