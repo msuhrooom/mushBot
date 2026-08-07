@@ -187,9 +187,9 @@ def load_config() -> Config:
         "on",
     }
     try:
-        reply_cooldown_seconds = int(os.getenv("REPLY_COOLDOWN_SECONDS", "45"))
+        reply_cooldown_seconds = int(os.getenv("REPLY_COOLDOWN_SECONDS", "90"))
     except ValueError:
-        reply_cooldown_seconds = 45
+        reply_cooldown_seconds = 90
     brain_shadow_enabled = os.getenv("BRAIN_SHADOW_ENABLED", "true").lower() in {
         "1",
         "true",

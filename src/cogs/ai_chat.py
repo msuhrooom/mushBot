@@ -73,7 +73,7 @@ class AIChatCog(commands.Cog):
         self.tics = ["（", "！"]
 
         # 插话回复冷却（按 channel 维度，@ 不受限）；可在 .env 用 REPLY_COOLDOWN_SECONDS 调
-        self.REPLY_COOLDOWN_SECONDS = getattr(cfg, "reply_cooldown_seconds", 45)
+        self.REPLY_COOLDOWN_SECONDS = getattr(cfg, "reply_cooldown_seconds", 90)
         self.last_reply_times: dict[tuple[int, int], float] = {}  # (guild_id, channel_id) -> timestamp
 
         # 统一发送闸门：记录"已回应过的消息 id"，防止多条异步路径对同一条消息各发一遍。

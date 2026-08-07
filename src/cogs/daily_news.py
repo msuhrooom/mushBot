@@ -42,8 +42,13 @@ class DailyNewsCog(commands.Cog):
 
     @tasks.loop(time=datetime.time(hour=23, minute=0, second=0, tzinfo=datetime.timezone.utc))  # UTC 23:00 = 伦敦夏令时 00:00 (BST/UTC+1)
     async def daily_task(self) -> None:
+        # 每个 guild 独立兜底：任何一个 guild 出错都不能拖垮后面的 guild
+        # （否则非确定的 guild 顺序会导致"某些服务器发了、某些没发"且每天漂移）
         for guild in self.bot.guilds:
-            await self._run_for_guild(guild)
+            try:
+                await self._run_for_guild(guild)
+            except Exception:
+                logger.exception("[daily_news] run failed for guild %s", guild.name)
 
     @daily_task.before_loop
     async def _before_daily_task(self) -> None:
@@ -56,7 +61,7 @@ class DailyNewsCog(commands.Cog):
     async def _run_for_guild(self, guild: discord.Guild) -> None:
         forum = self._find_forum(guild)
         if not forum:
-            logger.debug("[daily_news] No 「%s」 forum in guild %s — skipping", FORUM_NAME, guild.name)
+            logger.info("[daily_news] No 「%s」 forum in guild %s — skipping", FORUM_NAME, guild.name)
             return
 
         messages = await self._collect_messages(guild)
