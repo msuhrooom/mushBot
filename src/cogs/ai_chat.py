@@ -76,6 +76,14 @@ class AIChatCog(commands.Cog):
         self.REPLY_COOLDOWN_SECONDS = getattr(cfg, "reply_cooldown_seconds", 90)
         self.last_reply_times: dict[tuple[int, int], float] = {}  # (guild_id, channel_id) -> timestamp
 
+        # 连续插话惩罚：同一频道连续 ambient 回复（不含 @）会让下一次冷却指数拉长，
+        # 逼出"活跃时接几句、之后明显安静一段"的节奏，而不是只要频道活跃就每次冷却一到就接话。
+        # 冷却到底安静够久（AMBIENT_STREAK_RESET_IDLE_SECONDS）会把 streak 清零，重新按基础冷却算。
+        self.AMBIENT_STREAK_MULTIPLIER = 2.0
+        self.AMBIENT_STREAK_MAX_COOLDOWN_SECONDS = 20 * 60  # 惩罚封顶 20 分钟，避免指数爆炸到几小时
+        self.AMBIENT_STREAK_RESET_IDLE_SECONDS = 15 * 60  # 安静 15 分钟以上视为一段新对话，streak 清零
+        self.ambient_streak: dict[tuple[int, int], int] = {}  # (guild_id, channel_id) -> 连续 ambient 回复次数
+
         # 统一发送闸门：记录"已回应过的消息 id"，防止多条异步路径对同一条消息各发一遍。
         # OrderedDict 当有界 LRU 用（够大覆盖并发窗口即可）。
         self._responded_message_ids: "OrderedDict[int, None]" = OrderedDict()
@@ -148,7 +156,8 @@ class AIChatCog(commands.Cog):
         state = self.joke_state[context_key]  # Get state for this channel
 
         now = time.time()
-        if now - self.last_reply_times.get(context_key, 0) < self.REPLY_COOLDOWN_SECONDS:
+        self._maybe_reset_ambient_streak(context_key, now)
+        if now - self.last_reply_times.get(context_key, 0) < self._effective_reply_cooldown(context_key):
             return
 
         mood_state = mood_manager.get_mood_state(guild_id)
@@ -198,6 +207,18 @@ class AIChatCog(commands.Cog):
             trigger_type=trigger_type,
         )
 
+    def _maybe_reset_ambient_streak(self, context_key: tuple[int, int], now: float) -> None:
+        """安静够久（AMBIENT_STREAK_RESET_IDLE_SECONDS）就把连续插话计数清零。"""
+        last = self.last_reply_times.get(context_key, 0.0)
+        if last and now - last >= self.AMBIENT_STREAK_RESET_IDLE_SECONDS:
+            self.ambient_streak[context_key] = 0
+
+    def _effective_reply_cooldown(self, context_key: tuple[int, int]) -> float:
+        """按连续 ambient 回复次数指数拉长冷却，封顶 AMBIENT_STREAK_MAX_COOLDOWN_SECONDS。"""
+        streak = self.ambient_streak.get(context_key, 0)
+        cooldown = self.REPLY_COOLDOWN_SECONDS * (self.AMBIENT_STREAK_MULTIPLIER ** streak)
+        return min(cooldown, self.AMBIENT_STREAK_MAX_COOLDOWN_SECONDS)
+
     def _claim_reply(
         self,
         message_id: int,
@@ -211,25 +232,33 @@ class AIChatCog(commands.Cog):
         同步、中间无 await，在单线程事件循环里天然原子——并发协程不会交错执行它，
         所以"检查 + 占位"不会被打断，杜绝了"早检查晚设置"的竞态。
 
-        两层保证：
+        三层保证：
           1. 每条消息最多被回应一次（防一条消息回好几遍）；
-          2. 同频道两次回复间隔 ≥ 冷却（防多条消息瞬间刷屏）。
+          2. 同频道两次回复间隔 ≥ 冷却（防多条消息瞬间刷屏）；
              mention 走 check_cooldown=False 豁免检查，但仍占位让别的路径让步。
+          3. 冷却本身随"连续插话次数"指数拉长（见 _effective_reply_cooldown），
+             防止只要频道活跃就每次冷却一到就接话——这条硬约束不依赖模型自觉。
         返回 True 表示可以发；False 表示应放弃本次发送。
         """
         now = time.time()
         # 第 1 层：这条消息已经有路径回应过了
         if message_id in self._responded_message_ids:
             return False
-        # 第 2 层：频道冷却
-        if check_cooldown and now - self.last_reply_times.get(context_key, 0.0) < self.REPLY_COOLDOWN_SECONDS:
-            return False
+        # 第 2/3 层：频道冷却，随连续插话次数指数拉长
+        if check_cooldown:
+            self._maybe_reset_ambient_streak(context_key, now)
+            if now - self.last_reply_times.get(context_key, 0.0) < self._effective_reply_cooldown(context_key):
+                return False
         # 占位（同步生效，后到的并发回复立刻能看到）
         self._responded_message_ids[message_id] = None
         if len(self._responded_message_ids) > self._RESPONDED_CACHE_MAX:
             self._responded_message_ids.popitem(last=False)  # 丢最旧的
         if set_cooldown:
             self.last_reply_times[context_key] = now
+            if check_cooldown:
+                # 只有真正受冷却约束的 ambient 回复才计入连续插话次数；
+                # @ 提及（check_cooldown=False）是"该答的"，不算她主动多嘴。
+                self.ambient_streak[context_key] = self.ambient_streak.get(context_key, 0) + 1
         return True
 
     async def _handle_agent_outcome(
