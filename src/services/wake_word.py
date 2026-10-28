@@ -4,8 +4,18 @@ import wave
 import os
 from pydub import AudioSegment
 
-EN_MODEL = Model("models/vosk-model-small-en-us-0.15")
-ZH_MODEL = Model("models/vosk-model-small-cn-0.22")
+EN_MODEL = None
+ZH_MODEL = None
+
+
+def _load_models():
+    """Load the large speech models only when wake-word detection is used."""
+    global EN_MODEL, ZH_MODEL
+    if EN_MODEL is None:
+        EN_MODEL = Model("models/vosk-model-small-en-us-0.15")
+    if ZH_MODEL is None:
+        ZH_MODEL = Model("models/vosk-model-small-cn-0.22")
+    return EN_MODEL, ZH_MODEL
 
 WAKE_WORDS = {
     "en": ["mush", "mesh", "much", "marsh"],
@@ -20,6 +30,7 @@ def detect_wake_word(wav_path: str) -> str | None:
         return None
     
     try:
+        en_model, zh_model = _load_models()
         # Check file size first
         file_size = os.path.getsize(wav_path)
         print(f"[WAKE] File size: {file_size} bytes")
@@ -60,12 +71,12 @@ def detect_wake_word(wav_path: str) -> str | None:
                 return None
             
             # Create recognizers and process
-            rec_en = KaldiRecognizer(EN_MODEL, framerate)
+            rec_en = KaldiRecognizer(en_model, framerate)
             rec_en.AcceptWaveform(data)
             result_en = rec_en.FinalResult()
             text_en = json.loads(result_en).get("text", "").lower()
             
-            rec_zh = KaldiRecognizer(ZH_MODEL, framerate)
+            rec_zh = KaldiRecognizer(zh_model, framerate)
             rec_zh.AcceptWaveform(data)
             result_zh = rec_zh.FinalResult()
             text_zh = json.loads(result_zh).get("text", "").lower()

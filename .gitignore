@@ -14,16 +14,30 @@ __pycache__/
 .DS_Store
 
 # Runtime state
+data/
+!data/
+!data/.gitkeep
+src/data/
+!src/data/
+!src/data/.gitkeep
 data/*.json
 data/*.jsonl
 src/data/*.json
 src/data/*.jsonl
+*.log
+*.jsonl
+*.archive
+*.archive.gz
 
 # Local artifacts
 *.backup
 models/
 *.zip
 *.7z
+
+# Private deployment configuration
+.claude/
+tsuru
 
 # maimai：官方素材包（SEGA 版权，勿提交）+ 曲绘/头像缓存
 data/maimai/resource/
