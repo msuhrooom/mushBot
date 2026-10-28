@@ -1,0 +1,867 @@
+"""AI chat commands with interrupt functionality."""
+
+import re
+import time
+import random
+import asyncio
+import logging
+from collections import OrderedDict
+
+import discord
+from discord.ext import commands
+
+from config import Config
+from services.ai_engine import AIEngine
+from services.session_manager import SessionManager
+from services.mongodb_manager import get_mongodb_manager
+from services.memory_manager import get_memory_manager, MemoryImportance
+from services.user_profiler import get_user_profiler
+from services.app_services import AppServices
+from services.knowledge_v2 import KnowledgeService, KnowledgeCandidateService
+from chat.agent import AgentInput, AgentOutcome, AgentOutcomeKind, AgentRuntime
+from chat.context.context_builder import BotState
+from chat.mood.mood_manager import mood_manager
+
+
+class AIChatCog(commands.Cog):
+    def __init__(
+        self,
+        bot: commands.Bot,
+        cfg: Config,
+        services: AppServices | None = None,
+    ) -> None:
+        self.bot = bot
+        self.services = services
+        self.engine = services.ai_engine if services else AIEngine()
+        self.sessions = services.session_manager if services else SessionManager(cfg.data_dir)
+        self.mongo = services.mongo if services else get_mongodb_manager()
+        self.memory_manager = services.memory_manager if services else get_memory_manager(self.mongo)
+        self.user_profiler = services.user_profiler if services else get_user_profiler(self.mongo)
+        self.message_history_repository = (
+            services.message_history_repository if services else None
+        )
+        self.knowledge_service: KnowledgeService | None = (
+            services.knowledge_service if services else None
+        )
+        self.knowledge_candidate_service: KnowledgeCandidateService | None = (
+            services.knowledge_candidate_service if services else None
+        )
+        self.agent_runtime: AgentRuntime | None = services.agent_runtime if services else None
+        if self.agent_runtime:
+            self.agent_runtime.post_process_reply = self._post_process_reply
+        self.brain_mode = getattr(cfg, "brain_mode", "shadow")
+        # 注意：故意不把 legacy 的 _post_process_reply 接到 brain——它会硬截断到 25 字，
+        # 会毁掉 brain 想要的较长回复（被追问时的硬核解释、复读+卖萌）。
+        # brain 自己已在循环内去 emoji，短不短交给人设把控。
+        self.image_describer = services.image_describer if services else None
+        self.followup_service = getattr(services, "followup_service", None) if services else None
+        self.followup_enabled = getattr(cfg, "followup_enabled", False) and self.followup_service is not None
+        
+        # 最近消息追踪 ((guild_id, channel_id) -> list of (timestamp, user_id, content, has_image, has_link, message))
+        self.recent_messages: dict[tuple[int, int], list] = {}
+        
+        # @ 追踪 ((guild_id, channel_id) -> (user_id -> list of (timestamp, is_empty_content)))
+        self.recent_mentions: dict[tuple[int, int], dict[int, list]] = {}
+        
+        # 玩梗控制状态 ((guild_id, channel_id) -> state)
+        self.joke_state: dict[tuple[int, int], dict] = {}  # {recent_joke: bool, cooldown: int, bot_focus_count: int, last_reply_time: float}
+        
+        # 配置
+        self.RECENT_WINDOW_MINUTES = 5  # 最近消息窗口：5分钟
+        self.MIN_MESSAGES_TO_CONSIDER = 2  # 最少需要2条人类消息
+        self.EMPTY_MENTION_THRESHOLD = 3  # 连续纯@达到这个次数触发特殊反应
+        self.tics = ["（", "！"]
+
+        # 插话回复冷却（按 channel 维度，@ 不受限）；可在 .env 用 REPLY_COOLDOWN_SECONDS 调
+        self.REPLY_COOLDOWN_SECONDS = getattr(cfg, "reply_cooldown_seconds", 90)
+        self.last_reply_times: dict[tuple[int, int], float] = {}  # (guild_id, channel_id) -> timestamp
+
+        # 连续插话惩罚：同一频道连续 ambient 回复（不含 @）会让下一次冷却指数拉长，
+        # 逼出"活跃时接几句、之后明显安静一段"的节奏，而不是只要频道活跃就每次冷却一到就接话。
+        # 冷却到底安静够久（AMBIENT_STREAK_RESET_IDLE_SECONDS）会把 streak 清零，重新按基础冷却算。
+        self.AMBIENT_STREAK_MULTIPLIER = 2.0
+        self.AMBIENT_STREAK_MAX_COOLDOWN_SECONDS = 20 * 60  # 惩罚封顶 20 分钟，避免指数爆炸到几小时
+        self.AMBIENT_STREAK_RESET_IDLE_SECONDS = 15 * 60  # 安静 15 分钟以上视为一段新对话，streak 清零
+        self.ambient_streak: dict[tuple[int, int], int] = {}  # (guild_id, channel_id) -> 连续 ambient 回复次数
+
+        # 统一发送闸门：记录"已回应过的消息 id"，防止多条异步路径对同一条消息各发一遍。
+        # OrderedDict 当有界 LRU 用（够大覆盖并发窗口即可）。
+        self._responded_message_ids: "OrderedDict[int, None]" = OrderedDict()
+        self._RESPONDED_CACHE_MAX = 1000
+        
+        # 玩梗检测关键词
+        self.JOKE_KEYWORDS = ['bug', '舞萌', '出勤', '菜']
+        
+        # 被夸/调戏检测关键词
+        self.COMPLIMENT_KEYWORDS = ['太强了', '强', '厉害', '牛逼', '大神']
+
+    @commands.command(name="ai")
+    async def ask(self, ctx: commands.Context, *, prompt: str) -> None:
+        """Reply with a simple AI-generated response."""
+        session = await self.sessions.get_session_async(ctx.author.id)
+        reply = await self.engine.generate_reply(prompt, session=session)
+        await self.sessions.save_session_async(ctx.author.id, session)
+        await ctx.send(reply)
+    
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message):
+        """监听所有消息 - 偶尔插话功能"""
+        # 过滤条件
+        if self._should_ignore(message):
+            return
+        
+        guild_id = message.guild.id if message.guild else 0
+        if guild_id == 0:
+            return
+        
+        channel_id = message.channel.id
+        context_key = (guild_id, channel_id)  # Use (guild, channel) as key
+        
+        # 记录消息
+        self._record_message(message)
+
+        # 立刻描述图片并存入记录，让 planner 和后续对话都能看到图片内容
+        if message.attachments and self.image_describer and self.image_describer.is_available:
+            await self._enrich_record_with_image_desc(message, context_key)
+
+        # 后台查找消息中涉及的本群 lore 词条，把简短注释嵌入记录
+        # 让后续消息处理（包括表情/emoji 触发的回复）也能看到相关 lore
+        if self.knowledge_service:
+            asyncio.create_task(self._enrich_record_with_lore(message, context_key))
+
+        # 后台检测"将来要回访的事"（待会去超市 / 明天考试…），命中则排程；
+        # 走旁路、不影响下面的回复决策，所以菇菇可以本条沉默但暗暗记下回访。
+        # live 模式下 brain 的 schedule_followup 只在"菇菇真的开口处理这条"时才有机会触发，
+        # 被沉默放过的消息收不到回访——所以这条轻量检测在 live 模式同样要跑，做兜底。
+        # 与 brain 那路靠 followup_service 的"同人近 N 秒已排"护栏互斥，避免一件事排两条。
+        if self.followup_enabled and self.followup_service:
+            asyncio.create_task(self._maybe_schedule_followup(message))
+
+        # 检查是否 @ bot
+        if self.bot.user in message.mentions:
+            await self._handle_mention(message)
+            return
+        
+        # 初始化状态
+        self._init_channel_state(context_key)
+        
+        # 更新 bot_focus_count
+        self._update_bot_focus(context_key, message)
+        
+        # 判断是否考虑插话 (minimum message count check)
+        if not self._is_eligible_to_interrupt(context_key):
+            return
+        
+        recent = self.recent_messages.get(context_key, [])
+        state = self.joke_state[context_key]  # Get state for this channel
+
+        now = time.time()
+        self._maybe_reset_ambient_streak(context_key, now)
+        if now - self.last_reply_times.get(context_key, 0) < self._effective_reply_cooldown(context_key):
+            return
+
+        mood_state = mood_manager.get_mood_state(guild_id)
+        bot_state = BotState(
+            mood=mood_state.current_mood.value,
+            bot_focus_count=state['bot_focus_count'],
+            last_reply_time=state['last_reply_time'],
+            cooldown_count=state['cooldown'],
+            recent_joke=state['recent_joke']
+        )
+        outcome = await self.agent_runtime.handle_message(
+            self._agent_input_from_message(message, is_mentioned=False),
+            recent_messages=recent,
+            bot_state=bot_state,
+            typing_fn=message.channel.typing,
+        )
+        await self._handle_agent_outcome(message, outcome, context_key)
+
+    def _agent_input_from_message(
+        self,
+        message: discord.Message,
+        *,
+        is_mentioned: bool,
+        content_override: str | None = None,
+        trigger_type: str = "ambient",
+    ) -> AgentInput:
+        has_image = len(message.attachments) > 0 and any(
+            att.content_type and att.content_type.startswith('image/')
+            for att in message.attachments
+        )
+        has_link = 'http://' in message.content or 'https://' in message.content
+        content = message.content if content_override is None else content_override
+        return AgentInput(
+            guild_id=message.guild.id,
+            channel_id=message.channel.id,
+            user_id=message.author.id,
+            bot_user_id=self.bot.user.id,
+            content=content,
+            message_id=message.id,
+            guild_name=message.guild.name if message.guild else None,
+            channel_name=message.channel.name if hasattr(message.channel, 'name') else None,
+            user_name=message.author.display_name,
+            is_mentioned=is_mentioned,
+            has_image=has_image,
+            has_link=has_link,
+            message_length=len(content),
+            trigger_type=trigger_type,
+        )
+
+    def _maybe_reset_ambient_streak(self, context_key: tuple[int, int], now: float) -> None:
+        """安静够久（AMBIENT_STREAK_RESET_IDLE_SECONDS）就把连续插话计数清零。"""
+        last = self.last_reply_times.get(context_key, 0.0)
+        if last and now - last >= self.AMBIENT_STREAK_RESET_IDLE_SECONDS:
+            self.ambient_streak[context_key] = 0
+
+    def _effective_reply_cooldown(self, context_key: tuple[int, int]) -> float:
+        """按连续 ambient 回复次数指数拉长冷却，封顶 AMBIENT_STREAK_MAX_COOLDOWN_SECONDS。"""
+        streak = self.ambient_streak.get(context_key, 0)
+        cooldown = self.REPLY_COOLDOWN_SECONDS * (self.AMBIENT_STREAK_MULTIPLIER ** streak)
+        return min(cooldown, self.AMBIENT_STREAK_MAX_COOLDOWN_SECONDS)
+
+    def _claim_reply(
+        self,
+        message_id: int,
+        context_key: tuple[int, int],
+        *,
+        check_cooldown: bool = True,
+        set_cooldown: bool = True,
+    ) -> bool:
+        """统一发送闸门：原子地决定"本次是否真的发送"。
+
+        同步、中间无 await，在单线程事件循环里天然原子——并发协程不会交错执行它，
+        所以"检查 + 占位"不会被打断，杜绝了"早检查晚设置"的竞态。
+
+        三层保证：
+          1. 每条消息最多被回应一次（防一条消息回好几遍）；
+          2. 同频道两次回复间隔 ≥ 冷却（防多条消息瞬间刷屏）；
+             mention 走 check_cooldown=False 豁免检查，但仍占位让别的路径让步。
+          3. 冷却本身随"连续插话次数"指数拉长（见 _effective_reply_cooldown），
+             防止只要频道活跃就每次冷却一到就接话——这条硬约束不依赖模型自觉。
+        返回 True 表示可以发；False 表示应放弃本次发送。
+        """
+        now = time.time()
+        # 第 1 层：这条消息已经有路径回应过了
+        if message_id in self._responded_message_ids:
+            return False
+        # 第 2/3 层：频道冷却，随连续插话次数指数拉长
+        if check_cooldown:
+            self._maybe_reset_ambient_streak(context_key, now)
+            if now - self.last_reply_times.get(context_key, 0.0) < self._effective_reply_cooldown(context_key):
+                return False
+        # 占位（同步生效，后到的并发回复立刻能看到）
+        self._responded_message_ids[message_id] = None
+        if len(self._responded_message_ids) > self._RESPONDED_CACHE_MAX:
+            self._responded_message_ids.popitem(last=False)  # 丢最旧的
+        if set_cooldown:
+            self.last_reply_times[context_key] = now
+            if check_cooldown:
+                # 只有真正受冷却约束的 ambient 回复才计入连续插话次数；
+                # @ 提及（check_cooldown=False）是"该答的"，不算她主动多嘴。
+                self.ambient_streak[context_key] = self.ambient_streak.get(context_key, 0) + 1
+        return True
+
+    async def _handle_agent_outcome(
+        self,
+        message: discord.Message,
+        outcome: AgentOutcome,
+        context_key: tuple[int, int],
+        *,
+        is_mention: bool = False,
+    ) -> None:
+        _log = logging.getLogger("ai_chat")
+        if outcome.decision:
+            _log.debug(
+                "[AGENT] %s - %s (confidence: %.1%%)",
+                outcome.decision.action.value,
+                outcome.decision.reasoning,
+                outcome.decision.confidence * 100,
+            )
+
+        if outcome.kind == AgentOutcomeKind.FAILED:
+            _log.warning("[AGENT] failed: %s", outcome.failure_reason)
+            return
+
+        if outcome.kind == AgentOutcomeKind.NO_REPLY or not outcome.should_send:
+            return
+
+        guild_id = message.guild.id
+        state = self.joke_state[context_key]
+        if outcome.kind == AgentOutcomeKind.REACT and outcome.reaction:
+            # 表情反应：只受"每条消息一次"约束，不占用文字冷却（表情很轻）
+            if not self._claim_reply(
+                message.id, context_key, check_cooldown=False, set_cooldown=False
+            ):
+                return
+            try:
+                await message.add_reaction(outcome.reaction)
+                mood_manager.apply_bot_reply_cost(guild_id, cost=1.0)
+            except discord.errors.HTTPException as exc:
+                _log.warning("[AGENT] cannot add reaction: %s", exc)
+            return
+
+        if outcome.kind == AgentOutcomeKind.REPLY and outcome.reply_text:
+            # 闸门：生成可能耗时数秒，发送前才原子占位；被别的路径抢先就放弃，避免重复回复。
+            # mention 是直接被叫，豁免冷却检查，但仍占位让 ambient/ack 让步。
+            if not self._claim_reply(
+                message.id, context_key, check_cooldown=not is_mention
+            ):
+                _log.debug("[AGENT] reply suppressed (already responded / cooldown)")
+                return
+            if self._is_joke(outcome.reply_text):
+                state['recent_joke'] = True
+                state['cooldown'] = random.randint(2, 3)
+            state['last_reply_time'] = time.time()
+            mood_manager.apply_bot_reply_cost(guild_id)
+            await message.channel.send(outcome.reply_text)
+            return
+
+    def _should_ignore(self, message: discord.Message) -> bool:
+        """判断是否应该忽略这条消息"""
+        # 忽略 bot 自己
+        if message.author.id == self.bot.user.id:
+            return True
+        
+        # 忽略所有 bot
+        if message.author.bot:
+            return True
+        
+        # 忽略 DM
+        if not message.guild:
+            return True
+        
+        # 忽略命令
+        if message.content.startswith(('!', '/', '.')):
+            return True
+        
+        # 忽略空消息
+        if not message.content.strip() and not message.attachments:
+            return True
+        
+        return False
+    
+    def _record_message(self, message: discord.Message):
+        """记录消息到最近消息列表"""
+        guild_id = message.guild.id
+        channel_id = message.channel.id
+        context_key = (guild_id, channel_id)
+        
+        if context_key not in self.recent_messages:
+            self.recent_messages[context_key] = []
+        
+        # Analyze sentiment and update mood (still guild-wide)
+        sentiment = mood_manager.analyze_message_sentiment(message.content)
+        is_compliment = any(kw in message.content for kw in self.COMPLIMENT_KEYWORDS)
+        is_mention = self.bot.user in message.mentions
+        
+        mood_manager.update_mood(
+            guild_id=guild_id,
+            sentiment=sentiment,
+            is_compliment=is_compliment,
+            is_mention=is_mention,
+            message_length=len(message.content)
+        )
+        
+        # 检测特征
+        has_image = len(message.attachments) > 0 and any(
+            att.content_type and att.content_type.startswith('image/')
+            for att in message.attachments
+        )
+        has_link = 'http://' in message.content or 'https://' in message.content
+        
+        channel_name = message.channel.name if hasattr(message.channel, 'name') else str(channel_id)
+        content_preview = message.content[:50] + '...' if len(message.content) > 50 else message.content
+        features = []
+        if has_image:
+            features.append('图片')
+        if has_link:
+            features.append('链接')
+        feature_str = f" [{', '.join(features)}]" if features else ""
+        logging.getLogger("ai_chat").debug(
+            "[MSG #%s] %s: %s%s", channel_name, message.author.display_name, content_preview, feature_str
+        )
+        
+        # 记录
+        msg_data = (
+            time.time(),
+            message.author.id,
+            message.content,
+            has_image,
+            has_link,
+            message
+        )
+        self.recent_messages[context_key].append(msg_data)
+        
+        # 清理旧消息（保留最近5分钟）
+        cutoff = time.time() - (self.RECENT_WINDOW_MINUTES * 60)
+        self.recent_messages[context_key] = [
+            msg for msg in self.recent_messages[context_key]
+            if msg[0] > cutoff
+        ]
+        
+        # 保存到 MongoDB
+        if self.message_history_repository:
+            asyncio.create_task(
+                self.message_history_repository.record(
+                    guild_id=guild_id,
+                    user_id=message.author.id,
+                    content=message.content,
+                    has_image=has_image,
+                    has_link=has_link,
+                    message_id=message.id
+                )
+            )
+        elif self.mongo.enabled:
+            asyncio.create_task(
+                self.mongo.record_message(
+                    guild_id=guild_id,
+                    user_id=message.author.id,
+                    content=message.content,
+                    has_image=has_image,
+                    has_link=has_link,
+                    message_id=message.id
+                )
+            )
+        
+        # Record interaction for profiling and memory
+        has_emoji = any(c in message.content for c in ['😀', '😁', '😂', '🤣', '😃', '😄', '😅', '😆', '😊', '😍', '😎', '🤔', '👍', '❤️', '💕', '✨', '🎉', '🔥']) or any(emoji in message.content for emoji in ['（', '！'])
+        
+        asyncio.create_task(
+            self.user_profiler.record_interaction(
+                user_id=message.author.id,
+                message_content=message.content,
+                guild_id=guild_id,
+                has_emoji=has_emoji,
+                has_image=has_image,
+                sentiment=sentiment
+            )
+        )
+        
+        # Record to short-term memory if interesting
+        if len(message.content) > 20 or has_image or is_mention:
+            importance = MemoryImportance.HIGH.value if is_mention else MemoryImportance.MEDIUM.value
+            asyncio.create_task(
+                self.memory_manager.record_interaction(
+                    user_id=message.author.id,
+                    content=f"{message.author.display_name}: {message.content[:100]}",
+                    importance=importance,
+                    context={
+                        "guild_id": guild_id,
+                        "channel_id": channel_id,
+                        "has_image": has_image,
+                        "sentiment": sentiment
+                    }
+                )
+            )
+        
+        if (
+            self.services
+            and self.services.auto_candidate_learning_enabled
+            and self.knowledge_candidate_service
+            and not message.author.bot
+            and not message.content.startswith((self.services.config.prefix, "!", "/", "."))
+            and len(message.content.strip()) >= 5
+        ):
+            asyncio.create_task(
+                self.knowledge_candidate_service.create_from_message(
+                    message_content=message.content,
+                    guild_id=guild_id,
+                    user_id=message.author.id,
+                    context={
+                        "channel_id": channel_id,
+                        "message_id": message.id,
+                        "has_image": has_image,
+                        "has_link": has_link,
+                        "sentiment": sentiment,
+                    },
+                )
+            )
+    
+    def _strip_bot_mention(self, content: str) -> str:
+        """去掉消息里对菇菇自己的 @（<@id> / <@!id>），首尾留白也一并清掉。"""
+        for token in (f"<@{self.bot.user.id}>", f"<@!{self.bot.user.id}>"):
+            content = content.replace(token, "")
+        return content.strip()
+
+    async def _maybe_schedule_followup(self, message: discord.Message):
+        """后台检测消息里是否有值得回访的将来计划，命中则排程一条回访。
+
+        先剥掉对菇菇自己的 @（否则会被精度护栏误判成"对别人说的"），再交给
+        FollowupService 做纯规则检测。失败只记日志，绝不影响主消息流程。
+        """
+        content = self._strip_bot_mention(message.content)
+        if not content:
+            return
+
+        # Phase 4：先看这条是不是在汇报"之前提过的事已办完"，是就撤掉对应回访
+        try:
+            cancelled = await self.followup_service.note_report_back(
+                text=content,
+                guild_id=message.guild.id,
+                user_id=message.author.id,
+            )
+            if cancelled:
+                logging.getLogger("ai_chat").info(
+                    "[followup] %s reported back, cancelled %s",
+                    message.author.display_name, cancelled,
+                )
+        except Exception:
+            logging.getLogger("ai_chat").exception("[followup] note_report_back failed")
+
+        try:
+            result = await self.followup_service.detect_and_schedule(
+                text=content,
+                guild_id=message.guild.id,
+                channel_id=message.channel.id,
+                user_id=message.author.id,
+                user_name=message.author.display_name,
+                source_message_id=message.id,
+            )
+        except Exception:
+            logging.getLogger("ai_chat").exception("[followup] detect_and_schedule failed")
+            return
+
+        if result.entry:
+            logging.getLogger("ai_chat").info(
+                "[followup] scheduled %s (%s) from %s, due %s",
+                result.entry.entry_id, result.entry.kind,
+                message.author.display_name, result.entry.due_at.isoformat(),
+            )
+
+        # 当场鼓励一句（"考试加油菇！"）：检测到值得鼓励的事时 LLM 才会给 ack。
+        # live 模式下让 brain 独占"说话"——检测只静默排程，不抢着当场冒泡，
+        # 否则会在 brain 选择沉默的消息上突然开口，破坏 brain 的发言控制。
+        if result.immediate_ack and self.brain_mode != "live":
+            await self._send_immediate_ack(message, result.immediate_ack)
+
+    async def _send_immediate_ack(self, message: discord.Message, ack: str) -> None:
+        """当场对触发回访的消息回一句鼓励。
+
+        被 @ 的消息交给 mention 处理器回（别和它抢）；其余情况走统一发送闸门，
+        闸门保证同一条消息不会既被 ack 又被插话各回一遍。
+        """
+        if self.bot.user in message.mentions:
+            return
+        context_key = (message.guild.id, message.channel.id)
+        if not self._claim_reply(message.id, context_key):
+            return
+        try:
+            await message.reply(ack, mention_author=False)
+        except discord.HTTPException as exc:
+            logging.getLogger("ai_chat").warning("[followup] ack send failed: %s", exc)
+            return
+        mood_manager.apply_bot_reply_cost(message.guild.id)
+
+    def _init_channel_state(self, context_key: tuple[int, int]):
+        """初始化频道状态"""
+        if context_key not in self.joke_state:
+            self.joke_state[context_key] = {
+                'recent_joke': False,
+                'cooldown': 0,
+                'bot_focus_count': 0,
+                'last_reply_time': 0.0
+            }
+    
+    def _update_bot_focus(self, context_key: tuple[int, int], message: discord.Message):
+        """更新围绕bot的消息计数"""
+        state = self.joke_state[context_key]
+        content_lower = message.content.lower()
+        
+        # 检测消息是否围绕 bot
+        is_about_bot = any([
+            'mush' in content_lower,
+            '菇菇' in content_lower and len(message.content) < 50,  # 短消息提到bot
+            self.bot.user.mention in message.content,
+        ])
+        
+        if is_about_bot:
+            state['bot_focus_count'] += 1
+        else:
+            # 不围绕bot，重置计数
+            state['bot_focus_count'] = 0
+    
+    def _is_compliment(self, message: discord.Message) -> bool:
+        """检测是否为夸赞/调戏"""
+        content = message.content.lower()
+        return any(kw in content for kw in self.COMPLIMENT_KEYWORDS)
+    
+    def _is_joke(self, reply: str) -> bool:
+        """检测回复是否为玩梗"""
+        reply_lower = reply.lower()
+        return any(kw in reply_lower for kw in self.JOKE_KEYWORDS)
+    
+    def _is_eligible_to_interrupt(self, context_key: tuple[int, int]) -> bool:
+        """判断是否有资格考虑插话"""
+        # 检查最近消息数量
+        if context_key not in self.recent_messages:
+            return False
+        
+        recent = self.recent_messages[context_key]
+        if len(recent) < self.MIN_MESSAGES_TO_CONSIDER:
+            return False
+
+        return True
+    
+    async def _handle_mention(self, message: discord.Message):
+        """处理 @ bot 的情况"""
+        guild_id = message.guild.id
+        channel_id = message.channel.id
+        context_key = (guild_id, channel_id)
+        user_id = message.author.id
+        
+        # 初始化状态
+        self._init_channel_state(context_key)
+        state = self.joke_state[context_key]
+        
+        # 初始化 mention 追踪 - 按 channel 维度
+        if context_key not in self.recent_mentions:
+            self.recent_mentions[context_key] = {}
+        if user_id not in self.recent_mentions[context_key]:
+            self.recent_mentions[context_key][user_id] = []
+        
+        # 检查是否为纯@（去除@后内容为空）
+        content = self._strip_bot_mention(message.content)
+        is_empty = len(content) == 0
+        
+        # 记录这次 mention
+        self.recent_mentions[context_key][user_id].append((time.time(), is_empty))
+        
+        # 清理旧 mention（2分钟内）
+        cutoff = time.time() - 120
+        self.recent_mentions[context_key][user_id] = [
+            m for m in self.recent_mentions[context_key][user_id]
+            if m[0] > cutoff
+        ]
+        
+        # 统计最近的纯@次数
+        recent_empty_mentions = [
+            m for m in self.recent_mentions[context_key][user_id]
+            if m[1]  # is_empty
+        ]
+        delay = random.uniform(3, 8)
+        
+        _log = logging.getLogger("ai_chat")
+
+        if is_empty and len(recent_empty_mentions) >= self.EMPTY_MENTION_THRESHOLD:
+            await asyncio.sleep(delay)
+            if not self._claim_reply(message.id, context_key, check_cooldown=False):
+                return
+            reply = random.choice(["何意味", "？？？", "？", "要干嘘", "这是何意味"])
+            await message.channel.send(reply)
+            _log.debug("[INTERRUPT] 连续纯@ 触发特殊反应: %s", reply)
+            self.recent_mentions[context_key][user_id] = []
+            return
+
+        if is_empty:
+            _log.debug("[INTERRUPT] 忽略纯@ from %s", user_id)
+            return
+
+        _log.debug("[INTERRUPT] 延迟 %.1fs 回复 mention", delay)
+        await asyncio.sleep(delay)
+
+        recent = self.recent_messages.get(context_key, [])
+        mood_state = mood_manager.get_mood_state(guild_id)
+        bot_state = BotState(
+            mood=mood_state.current_mood.value,
+            bot_focus_count=state['bot_focus_count'],
+            last_reply_time=state['last_reply_time'],
+            cooldown_count=state['cooldown'],
+            recent_joke=state['recent_joke']
+        )
+
+        outcome = await self.agent_runtime.handle_message(
+            self._agent_input_from_message(
+                message,
+                is_mentioned=True,
+                content_override=content,
+                trigger_type="mention",
+            ),
+            recent_messages=recent,
+            bot_state=bot_state,
+            typing_fn=message.channel.typing,
+        )
+        await self._handle_agent_outcome(message, outcome, context_key, is_mention=True)
+
+    async def _enrich_record_with_image_desc(
+        self, message: discord.Message, context_key: tuple[int, int]
+    ) -> None:
+        """描述消息里的图片，把描述嵌入 recent_messages 记录，让 planner 和上下文可见。"""
+        _log = logging.getLogger("ai_chat")
+        image_atts = [
+            att for att in message.attachments
+            if (att.content_type and att.content_type.startswith("image/"))
+            or (att.filename or "").lower().endswith((".jpg", ".jpeg", ".png", ".gif", ".webp"))
+        ]
+        if not image_atts:
+            return
+        descs = []
+        for att in image_atts:
+            desc = await self.image_describer.describe(att.url)
+            if desc:
+                descs.append(desc)
+        if not descs:
+            return
+        combined = "；".join(descs)
+        # 把描述嵌入 recent_messages 的对应记录
+        recent = self.recent_messages.get(context_key, [])
+        for i, record in enumerate(recent):
+            if record[5].id == message.id:
+                ts, uid, content, has_img, has_lnk, msg = record
+                enriched = f"{content} [图：{combined}]".strip() if content else f"[图：{combined}]"
+                recent[i] = (ts, uid, enriched, has_img, has_lnk, msg)
+                _log.debug("[vision] stored description in context: %s", combined)
+                break
+
+    async def _enrich_record_with_lore(
+        self, message: discord.Message, context_key: tuple[int, int]
+    ) -> None:
+        """如果消息里提到本群 lore 词条，把简短注释嵌入 recent_messages，让后续对话可见。
+
+        类比图片描述的处理方式：把「柚子是xx群成员的昵称」这样的注释附在消息记录后面，
+        这样即使触发回复的是表情等非文字消息，聊天历史里也已经携带了 lore 解释。
+        """
+        if not self.knowledge_service:
+            return
+        # 只对含汉字（或至少2个非空格字符）的消息查询，纯表情/纯英文跳过
+        if not re.search(r'[一-鿿]{2,}', message.content):
+            return
+        guild_id = message.guild.id if message.guild else None
+        try:
+            snippets = await self.knowledge_service.retrieve(message.content, guild_id, limit=5)
+        except Exception:
+            return
+        lore_hits = [s for s in snippets if s.category.lower() == "lore"]
+        if not lore_hits:
+            return
+        # 构建简短注释，例如：（柚子是xxx群成员昵称；蘑菇是xxx）
+        parts = []
+        for s in lore_hits[:2]:
+            keyword = s.title.removesuffix(f" ({s.category})")
+            preview = s.content[:60].rstrip("，。！, ")
+            parts.append(f"{keyword}是{preview}")
+        annotation = "（" + "；".join(parts) + "）"
+        # 嵌入 recent_messages 对应记录
+        recent = self.recent_messages.get(context_key, [])
+        for i, record in enumerate(recent):
+            if record[5].id == message.id:
+                ts, uid, content, has_img, has_lnk, msg = record
+                enriched = f"{content} {annotation}".strip()
+                recent[i] = (ts, uid, enriched, has_img, has_lnk, msg)
+                logging.getLogger("ai_chat").debug(
+                    "[lore] annotated message → %s", annotation
+                )
+                break
+
+    def _post_process_reply(self, text: str) -> str:
+        """后处理回复：去除问号、限制长度、添加口癖"""
+        # 去除首尾空白和引号
+        text = text.strip().strip("\"\':~")
+        
+        # 去除句尾的问号（但保留单个问号）
+        if len(text) > 1 and (text.endswith('?') or text.endswith('？')):
+            text = text[:-1].strip()
+        
+        # 限制长度：25 字
+        if len(text) > 25:
+            # 尝试在标点处截断
+            for i in range(25, 15, -1):
+                if text[i] in '，。！、,. ':
+                    text = text[:i]
+                    break
+            else:
+                text = text[:25]
+        
+        # 去除换行
+        text = text.replace('\n', ' ').replace('\r', '')
+        
+        # 去除多余空格
+        text = ' '.join(text.split())
+
+        text = self._soften_rejecting_reply(text)
+        
+        # 注入口癖（40% 概率）
+        if random.random() < 0.40:
+            k = random.choice(self.tics)
+            if not text.endswith(k):
+                text = text + k
+        
+        return text
+
+    @staticmethod
+    def _soften_rejecting_reply(text: str) -> str:
+        rejecting_patterns = [
+            "我不管了",
+            "随便你",
+            "别烦我",
+            "你爱吃就吃",
+            "你爱怎样怎样",
+            "关我什么事",
+        ]
+        if not any(pattern in text for pattern in rejecting_patterns):
+            return text
+
+        if "吃" in text:
+            return "行行行，算你会吃"
+        if "烦" in text or "不管" in text:
+            return "行吧行吧，我接着看"
+        return "行吧，算你有理"
+    
+    @commands.command(name="learn")
+    async def learn(self, ctx: commands.Context, *, topic: str) -> None:
+        """创建一个 Knowledge v2 候选条目，等待管理员审核。
+        
+        Usage: !learn 舞萌
+        """
+        if not self.knowledge_candidate_service:
+            await ctx.send("知识候选系统还没初始化（")
+            return
+        
+        guild_id = ctx.guild.id if ctx.guild else None
+        existing = []
+        if self.knowledge_service:
+            existing = await self.knowledge_service.retrieve(topic, guild_id, limit=1)
+        if existing:
+            snippet = existing[0]
+            await ctx.send(f"我已经知道「{snippet.title}」了：\n\n{snippet.content}")
+            return
+        
+        await ctx.send(f"我先查一下「{topic}」，学到的内容会等管理员确认。")
+        async with ctx.typing():
+            candidate = await self.knowledge_candidate_service.create_from_topic(
+                topic=topic,
+                guild_id=guild_id,
+                requested_by=ctx.author.id,
+                origin_message=ctx.message.content,
+            )
+        
+        if not candidate:
+            await ctx.send("没找到可靠信息，暂时不创建候选（")
+            return
+        
+        await ctx.send(
+            f"创建候选了：`{candidate.candidate_id}`\n"
+            f"关键词：{candidate.keyword}\n"
+            f"分类：{candidate.proposed_domain}/{candidate.proposed_category}\n"
+            f"等管理员用 `!kb_approve {candidate.candidate_id}` 确认。"
+        )
+    
+    @commands.command(name="knowledge")
+    async def show_knowledge(self, ctx: commands.Context, *, keyword: str) -> None:
+        """查看 bot 对某个话题的知识。
+        
+        Usage: !knowledge 舞萌
+        """
+        guild_id = ctx.guild.id if ctx.guild else None
+        snippets = []
+        if self.knowledge_service:
+            snippets = await self.knowledge_service.retrieve(keyword, guild_id, limit=3)
+        
+        if not snippets:
+            await ctx.send(f"我还不知道「{keyword}」是什么呢，可以用 !learn {keyword} 让我学习")
+            return
+        
+        lines = []
+        for snippet in snippets:
+            lines.append(f"「{snippet.title}」\n{snippet.content}")
+        
+        await ctx.send("\n\n".join(lines))
