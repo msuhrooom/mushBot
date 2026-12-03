@@ -19,7 +19,7 @@ from services.user_profiler import get_user_profiler
 from services.app_services import AppServices
 from services.knowledge_v2 import KnowledgeService, KnowledgeCandidateService
 from chat.agent import AgentInput, AgentOutcome, AgentOutcomeKind, AgentRuntime
-from chat.context.context_builder import BotState
+from chat.context.context_builder import BotState, resolve_mention_tokens
 from chat.mood.mood_manager import mood_manager
 
 
@@ -31,6 +31,7 @@ class AIChatCog(commands.Cog):
         services: AppServices | None = None,
     ) -> None:
         self.bot = bot
+        self.bot_name = "菇菇"
         self.services = services
         self.engine = services.ai_engine if services else AIEngine()
         self.sessions = services.session_manager if services else SessionManager(cfg.data_dir)
@@ -71,6 +72,13 @@ class AIChatCog(commands.Cog):
         self.MIN_MESSAGES_TO_CONSIDER = 2  # 最少需要2条人类消息
         self.EMPTY_MENTION_THRESHOLD = 3  # 连续纯@达到这个次数触发特殊反应
         self.tics = ["（", "！"]
+
+        # 上下文回填：频道刚安静过（5分钟窗口里没攒够消息），尤其是突然被 @ 时，
+        # 内存里的 recent_messages 太薄，菇菇看不到"安静之前"聊了什么。
+        # 不够这个数就临时向 Discord 要更早的频道历史垫进上下文（只用于这一次生成，
+        # 不改 self.recent_messages，不影响插话冷却/资格判断那套 5 分钟窗口逻辑）。
+        self.CONTEXT_BACKFILL_MIN_MESSAGES = 5
+        self.CONTEXT_BACKFILL_FETCH_LIMIT = 12
 
         # 插话回复冷却（按 channel 维度，@ 不受限）；可在 .env 用 REPLY_COOLDOWN_SECONDS 调
         self.REPLY_COOLDOWN_SECONDS = getattr(cfg, "reply_cooldown_seconds", 90)
@@ -152,7 +160,7 @@ class AIChatCog(commands.Cog):
         if not self._is_eligible_to_interrupt(context_key):
             return
         
-        recent = self.recent_messages.get(context_key, [])
+        recent = await self._get_context_messages(context_key, message)
         state = self.joke_state[context_key]  # Get state for this channel
 
         now = time.time()
@@ -190,6 +198,9 @@ class AIChatCog(commands.Cog):
         )
         has_link = 'http://' in message.content or 'https://' in message.content
         content = message.content if content_override is None else content_override
+        # 剥完 @菇菇 前缀后，内容里可能还剩别的群友的 <@id>；统一解析成可读名字，
+        # 不然 LLM 拿到裸 ID 容易把"@别人"误判成"@我"（见 context_builder.resolve_mention_tokens）。
+        content = resolve_mention_tokens(content, message, self.bot.user.id, self.bot_name)
         return AgentInput(
             guild_id=message.guild.id,
             channel_id=message.channel.id,
@@ -313,7 +324,8 @@ class AIChatCog(commands.Cog):
                 state['cooldown'] = random.randint(2, 3)
             state['last_reply_time'] = time.time()
             mood_manager.apply_bot_reply_cost(guild_id)
-            await message.channel.send(outcome.reply_text)
+            sent = await message.channel.send(outcome.reply_text)
+            self._record_bot_message(context_key, outcome.reply_text, sent)
             return
 
     def _should_ignore(self, message: discord.Message) -> bool:
@@ -340,15 +352,87 @@ class AIChatCog(commands.Cog):
         
         return False
     
+    def _append_and_trim(self, context_key: tuple[int, int], msg_data: tuple) -> None:
+        """把一条消息记录追加进最近消息列表，并清理 5 分钟窗口外的旧记录。"""
+        self.recent_messages.setdefault(context_key, []).append(msg_data)
+        cutoff = time.time() - (self.RECENT_WINDOW_MINUTES * 60)
+        self.recent_messages[context_key] = [
+            msg for msg in self.recent_messages[context_key]
+            if msg[0] > cutoff
+        ]
+
+    async def _get_context_messages(
+        self, context_key: tuple[int, int], message: discord.Message
+    ) -> list:
+        """拿到喂给 agent 的消息历史：内存 5 分钟窗口太薄时，临时向 Discord 要更早的频道历史垫进来。
+
+        只在"这次生成要用的列表"上拼接，不写回 self.recent_messages——插话资格判断
+        （_is_eligible_to_interrupt）和冷却那套逻辑依然只认 5 分钟窗口，互不影响。
+        """
+        recent = self.recent_messages.get(context_key, [])
+        if len(recent) >= self.CONTEXT_BACKFILL_MIN_MESSAGES:
+            return recent
+
+        history_fn = getattr(message.channel, "history", None)
+        if history_fn is None:
+            return recent  # 测试用的假 channel / 不支持历史的频道类型：原样返回
+
+        known_ids = {m[5].id for m in recent if m[5] is not None}
+        backfilled: list[tuple] = []
+        try:
+            async for hist in history_fn(
+                limit=self.CONTEXT_BACKFILL_FETCH_LIMIT, before=message
+            ):
+                if hist.id in known_ids:
+                    continue
+                if hist.author.bot and hist.author.id != self.bot.user.id:
+                    continue  # 别的 bot 的消息不算对话上下文
+                if not hist.content.strip() and not hist.attachments:
+                    continue
+                if hist.content.startswith(('!', '/', '.')):
+                    continue
+                has_image = len(hist.attachments) > 0 and any(
+                    att.content_type and att.content_type.startswith('image/')
+                    for att in hist.attachments
+                )
+                has_link = 'http://' in hist.content or 'https://' in hist.content
+                backfilled.append((
+                    hist.created_at.timestamp(), hist.author.id, hist.content,
+                    has_image, has_link, hist,
+                ))
+        except Exception as exc:
+            # 回填是锦上添花，任何失败（权限不足、假 channel、API 异常）都不该拖垮主流程。
+            logging.getLogger("ai_chat").warning("[context] 回填频道历史失败: %s", exc)
+            return recent
+
+        if not backfilled:
+            return recent
+
+        backfilled.reverse()  # history(before=) 默认新→旧，翻成旧→新跟 recent 对齐
+        merged = backfilled + recent
+        merged.sort(key=lambda m: m[0])
+        logging.getLogger("ai_chat").debug(
+            "[context] 回填了 %d 条历史消息（原有 %d 条）", len(backfilled), len(recent)
+        )
+        return merged
+
+    def _record_bot_message(
+        self, context_key: tuple[int, int], content: str, sent_message: discord.Message
+    ) -> None:
+        """把菇菇自己发出的消息也记进 recent_messages，让后续上下文看得到她刚说过什么。
+
+        不记的话，上下文里只有人类说的话，菇菇等于对自己刚说出口的话完全失忆——
+        容易在短时间内把同一件事再感叹一遍，或接不上自己上一句的话头。
+        """
+        msg_data = (time.time(), self.bot.user.id, content, False, False, sent_message)
+        self._append_and_trim(context_key, msg_data)
+
     def _record_message(self, message: discord.Message):
         """记录消息到最近消息列表"""
         guild_id = message.guild.id
         channel_id = message.channel.id
         context_key = (guild_id, channel_id)
-        
-        if context_key not in self.recent_messages:
-            self.recent_messages[context_key] = []
-        
+
         # Analyze sentiment and update mood (still guild-wide)
         sentiment = mood_manager.analyze_message_sentiment(message.content)
         is_compliment = any(kw in message.content for kw in self.COMPLIMENT_KEYWORDS)
@@ -390,14 +474,7 @@ class AIChatCog(commands.Cog):
             has_link,
             message
         )
-        self.recent_messages[context_key].append(msg_data)
-        
-        # 清理旧消息（保留最近5分钟）
-        cutoff = time.time() - (self.RECENT_WINDOW_MINUTES * 60)
-        self.recent_messages[context_key] = [
-            msg for msg in self.recent_messages[context_key]
-            if msg[0] > cutoff
-        ]
+        self._append_and_trim(context_key, msg_data)
         
         # 保存到 MongoDB
         if self.message_history_repository:
@@ -546,10 +623,11 @@ class AIChatCog(commands.Cog):
         if not self._claim_reply(message.id, context_key):
             return
         try:
-            await message.reply(ack, mention_author=False)
+            sent = await message.reply(ack, mention_author=False)
         except discord.HTTPException as exc:
             logging.getLogger("ai_chat").warning("[followup] ack send failed: %s", exc)
             return
+        self._record_bot_message(context_key, ack, sent)
         mood_manager.apply_bot_reply_cost(message.guild.id)
 
     def _init_channel_state(self, context_key: tuple[int, int]):
@@ -647,7 +725,8 @@ class AIChatCog(commands.Cog):
             if not self._claim_reply(message.id, context_key, check_cooldown=False):
                 return
             reply = random.choice(["何意味", "？？？", "？", "要干嘘", "这是何意味"])
-            await message.channel.send(reply)
+            sent = await message.channel.send(reply)
+            self._record_bot_message(context_key, reply, sent)
             _log.debug("[INTERRUPT] 连续纯@ 触发特殊反应: %s", reply)
             self.recent_mentions[context_key][user_id] = []
             return
@@ -659,7 +738,7 @@ class AIChatCog(commands.Cog):
         _log.debug("[INTERRUPT] 延迟 %.1fs 回复 mention", delay)
         await asyncio.sleep(delay)
 
-        recent = self.recent_messages.get(context_key, [])
+        recent = await self._get_context_messages(context_key, message)
         mood_state = mood_manager.get_mood_state(guild_id)
         bot_state = BotState(
             mood=mood_state.current_mood.value,
