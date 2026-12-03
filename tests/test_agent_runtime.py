@@ -649,8 +649,8 @@ class FakeChannel:
 
 
 class FakeMessage:
-    def __init__(self, content="hello", mentions=None):
-        self.id = 100
+    def __init__(self, content="hello", mentions=None, id=100):
+        self.id = id
         self.content = content
         self.guild = SimpleNamespace(id=10, name="Guild")
         self.channel = FakeChannel()
@@ -666,12 +666,16 @@ class FakeMessage:
 
 class FakeRuntimeForCog:
     def __init__(self, outcome):
+        # outcome 可以是单个 AgentOutcome（每次调用都回同一个，向后兼容），
+        # 也可以是一个 list（按调用顺序依次弹出，用于测试连续多次触发的场景）。
         self.outcome = outcome
         self.calls = []
         self.post_process_reply = None
 
     async def handle_message(self, agent_input, *, recent_messages, bot_state, typing_fn=None):
         self.calls.append((agent_input, recent_messages, bot_state))
+        if isinstance(self.outcome, list):
+            return self.outcome.pop(0)
         return self.outcome
 
 
@@ -820,6 +824,69 @@ async def test_ai_chat_cog_keeps_empty_mentions_outside_runtime():
     assert runtime.calls == []
     special_replies = first.channel.sent + second.channel.sent
     assert special_replies and special_replies[0] in ["何意味", "？？？", "？", "要干嘘", "这是何意味"]
+
+
+async def test_mention_streak_increments_and_passed_to_agent_input():
+    """连续被 cue 触发文字回复，streak 逐次 +1，且当前值会喂进下一次的 AgentInput。"""
+    bot_user = SimpleNamespace(id=999, mention="<@999>")
+    bot = SimpleNamespace(user=bot_user)
+    outcomes = [
+        AgentOutcome(kind=AgentOutcomeKind.REPLY, reply_text=f"r{i}", should_send=True)
+        for i in range(4)
+    ]
+    runtime = FakeRuntimeForCog(outcomes)
+    cog = AIChatCog(bot, SimpleNamespace(data_dir="data"), services=fake_services(runtime))
+    ai_chat_module.random.uniform = lambda _start, _end: 0
+
+    for i in range(4):
+        msg = FakeMessage(f"<@999> 第{i}条", mentions=[bot_user], id=200 + i)
+        await cog.on_message(msg)
+
+    assert len(runtime.calls) == 4
+    assert [call[0].mention_streak for call in runtime.calls] == [0, 1, 2, 3]
+    assert cog.mention_streak[(10, 20)] == 4
+
+
+async def test_mention_streak_resets_on_react_and_no_reply():
+    """被 cue 时选 react 或 stay_silent 是"自己收住了"，应立刻清零连发计数。"""
+    bot_user = SimpleNamespace(id=999, mention="<@999>")
+    bot = SimpleNamespace(user=bot_user)
+    outcomes = [
+        AgentOutcome(kind=AgentOutcomeKind.REPLY, reply_text="r0", should_send=True),
+        AgentOutcome(kind=AgentOutcomeKind.REPLY, reply_text="r1", should_send=True),
+        AgentOutcome(kind=AgentOutcomeKind.REACT, reaction="👀", should_send=True),
+    ]
+    runtime = FakeRuntimeForCog(outcomes)
+    cog = AIChatCog(bot, SimpleNamespace(data_dir="data"), services=fake_services(runtime))
+    ai_chat_module.random.uniform = lambda _start, _end: 0
+
+    for i in range(3):
+        msg = FakeMessage(f"<@999> 第{i}条", mentions=[bot_user], id=300 + i)
+        await cog.on_message(msg)
+
+    assert cog.mention_streak[(10, 20)] == 0
+
+
+async def test_mention_floor_blocks_pathological_burst():
+    """超过硬阈值后，极短时间内的下一次 mention 直接跳过，不再调用 runtime。"""
+    bot_user = SimpleNamespace(id=999, mention="<@999>")
+    bot = SimpleNamespace(user=bot_user)
+    total = 8  # 超过默认 MENTION_STREAK_HARD_CAP=6
+    outcomes = [
+        AgentOutcome(kind=AgentOutcomeKind.REPLY, reply_text=f"r{i}", should_send=True)
+        for i in range(total)
+    ]
+    runtime = FakeRuntimeForCog(outcomes)
+    cog = AIChatCog(bot, SimpleNamespace(data_dir="data"), services=fake_services(runtime))
+    ai_chat_module.random.uniform = lambda _start, _end: 0
+
+    for i in range(total):
+        msg = FakeMessage(f"<@999> 第{i}条", mentions=[bot_user], id=400 + i)
+        await cog.on_message(msg)
+
+    # 正常 1 对 1 问答不会碰到这个阈值；这里是故意制造的病态连发，第
+    # MENTION_STREAK_HARD_CAP+1 次起应该被地板冷却挡住，不再触达 runtime。
+    assert len(runtime.calls) == cog.MENTION_STREAK_HARD_CAP
 
 
 def test_ai_chat_cog_softens_rejecting_replies():
