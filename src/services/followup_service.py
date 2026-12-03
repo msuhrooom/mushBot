@@ -170,6 +170,30 @@ _SOON_MARKERS = ("待会", "等会", "等下", "等等", "一会儿", "现在", 
 _TOMORROW = ("明天", "明儿", "明日")
 _TODAY = ("今天", "今晚", "今夜")
 
+# 触发时已经过时的相对日期词：这些词是排程那一刻说的，到点派发时早就不是
+# 那天了（"后天出门干啥去了"排了两天后到点发出，读起来就像时空错乱）。
+# render_text 在渲染前、以及任何 fallback 路径里都用这个兜底清掉，
+# 不单纯依赖 prompt 里的指令——指令可能被模型忽略，这里是最后一道防线。
+_STALE_DAY_WORD_RE = re.compile(
+    "|".join(sorted(
+        ["大后天", "后天", "明天", "明儿", "明日", "今晚", "今天晚上", "今夜"],
+        key=len, reverse=True,
+    ))
+)
+
+
+def _defuse_stale_day_words(text: str) -> str:
+    """去掉文案里"明天/后天/大后天/今晚"这类到触发时已经过时的相对日期词。
+
+    清完如果啥都不剩（原文本来就只是个日期词），宁可保留原文也别发空话。
+    """
+    if not text:
+        return text
+    cleaned = _STALE_DAY_WORD_RE.sub("", text)
+    cleaned = re.sub(r"^[的地得]+", "", cleaned)  # 去掉词被删后留下的悬空助词
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned or text
+
 
 @dataclass(frozen=True)
 class _Category:
@@ -1062,18 +1086,23 @@ class FollowupService:
     ) -> str:
         """把存好的回访文案在触发时过一遍 LLM，贴合菇菇当下语气。
 
-        无 LLM / 未开启 / 失败 → 原样返回存好的文案，绝不阻塞派发。
+        无 LLM / 未开启 / 失败 → 原样返回存好的文案（已去掉过时的相对日期词），
+        绝不阻塞派发。
         """
-        base = entry.follow_up_text
+        base = _defuse_stale_day_words(entry.follow_up_text)
         if not self.voice_rendering or self.llm_client is None or not self.llm_client.is_available:
             return base
         try:
             mood_line = f"你现在的心情偏「{mood}」。" if mood else ""
+            trigger_text = _defuse_stale_day_words(entry.trigger_text) or base
             user_prompt = (
-                f"群友之前提到：「{entry.trigger_text or base}」。\n"
+                f"群友之前提到：「{trigger_text}」。\n"
                 f"现在你要主动关心一下，想表达的意思是：「{base}」。\n"
                 f"{mood_line}请用你自己的可爱口吻把这句话自然地说出来，"
-                "只输出一句短话（不超过15字、最多一个问号），不要加引号，结尾可带『菇』或『～』。"
+                "只输出一句短话（不超过15字、最多一个问号），不要加引号，结尾可带『菇』或『～』。\n"
+                "注意：这件事是之前排好、现在才到点要问的，「现在」就是当初说的那个日子——"
+                "不要在输出里出现「明天/后天/大后天/今晚」这类相对日期词，"
+                "那些词是过去说的，直接问事情本身就好，不要带日期。"
             )
             text = await self.llm_client.chat(
                 [
@@ -1085,7 +1114,7 @@ class FollowupService:
                 timeout=15.0,
             )
             text = text.strip().strip('"').strip("“”").strip()
-            return text or base
+            return _defuse_stale_day_words(text) or base
         except Exception as exc:
             logger.warning("[followup] voice render failed, use base text: %s", exc)
             return base

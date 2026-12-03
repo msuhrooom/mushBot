@@ -141,6 +141,11 @@ class AgentInput:
 
     trigger_type
         "ambient"（旁听触发）或 "mention"（@ 触发），写入 trace 用于分析。
+
+    mention_streak
+        当前频道"连续被 @ /回复触发回复"的次数（由 ai_chat 维护，ambient 触发恒为 0）。
+        喂给 brain_runtime，超过软阈值时在 prompt 里提示模型该收着点——
+        mention 路径天然不走 ambient_streak 的冷却/指数退避，这是给它配的平行信号。
     """
     guild_id: int
     channel_id: int
@@ -156,6 +161,7 @@ class AgentInput:
     has_link: bool = False
     message_length: int = 0
     trigger_type: str = "ambient"
+    mention_streak: int = 0
 
 
 @dataclass
@@ -562,8 +568,15 @@ class AgentRuntime:
             if self.brain_mode == "live" and self.brain_runtime is not None:
                 # === Phase 2 live：brain 用工具决定并产出，取代 planner。 ===
                 # 副作用（followup/remember）在 brain 循环内执行；reply/react 仍由
-                # cog 经 _claim_reply 发送。typing 在 brain 思考期间激活。
-                async with _maybe_typing(typing_fn):
+                # cog 经 _claim_reply 发送。typing 在 brain 思考期间激活——
+                # 但只在被 @ 时激活：这一轮"决定要不要说话"和"把话生成出来"
+                # 是同一次 LLM 调用，没法像 legacy 那样先决策、确定要回复了
+                # 再开始显示 typing。ambient 消息大多数时候最终是 stay_silent，
+                # 如果全程显示 typing，群友看到的就是"正在输入…"然后什么都没发——
+                # 这正是本群玩梗吐槽的"an empty soul is typing"。@ 消息则不同，
+                # 几乎总会有回复，提前显示 typing 符合预期，不算这个问题。
+                effective_typing_fn = typing_fn if agent_input.is_mentioned else None
+                async with _maybe_typing(effective_typing_fn):
                     outcome, decision = await self._run_brain_live(
                         agent_input, agent_context, search_allowed
                     )

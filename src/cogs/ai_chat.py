@@ -92,6 +92,18 @@ class AIChatCog(commands.Cog):
         self.AMBIENT_STREAK_RESET_IDLE_SECONDS = 15 * 60  # 安静 15 分钟以上视为一段新对话，streak 清零
         self.ambient_streak: dict[tuple[int, int], int] = {}  # (guild_id, channel_id) -> 连续 ambient 回复次数
 
+        # mention 连续应答节流：@ /回复她的消息走 check_cooldown=False，天然不计入
+        # ambient_streak、也不受冷却约束（"该答的不算多嘴"）——但短时间内被连续 cue
+        # 很多次（比如有人一张张甩图、每张都 @ 她）完全不设防，会变成逐条点评的解说员。
+        # 这里加一条平行的软+硬两层节流：软的喂进 prompt 当提示（见 brain_runtime.
+        # MENTION_STREAK_HINT_THRESHOLD），硬的是下面这个极短地板冷却，只拦住病态连发，
+        # 正常的 1 对 1 来回答不会碰到。答文字 +1，选 react/沉默就清零（自己收住立刻解禁）。
+        self.MENTION_STREAK_HARD_CAP = 6
+        self.MENTION_STREAK_FLOOR_COOLDOWN_SECONDS = 15
+        self.MENTION_STREAK_RESET_IDLE_SECONDS = 5 * 60  # 比 ambient 的 15 分钟短，连发节奏更快
+        self.mention_streak: dict[tuple[int, int], int] = {}  # (guild_id, channel_id) -> 连续 mention 回复次数
+        self.last_mention_reply_times: dict[tuple[int, int], float] = {}
+
         # 统一发送闸门：记录"已回应过的消息 id"，防止多条异步路径对同一条消息各发一遍。
         # OrderedDict 当有界 LRU 用（够大覆盖并发窗口即可）。
         self._responded_message_ids: "OrderedDict[int, None]" = OrderedDict()
@@ -191,6 +203,7 @@ class AIChatCog(commands.Cog):
         is_mentioned: bool,
         content_override: str | None = None,
         trigger_type: str = "ambient",
+        mention_streak: int = 0,
     ) -> AgentInput:
         has_image = len(message.attachments) > 0 and any(
             att.content_type and att.content_type.startswith('image/')
@@ -216,7 +229,26 @@ class AIChatCog(commands.Cog):
             has_link=has_link,
             message_length=len(content),
             trigger_type=trigger_type,
+            mention_streak=mention_streak,
         )
+
+    def _maybe_reset_mention_streak(self, context_key: tuple[int, int], now: float) -> None:
+        """安静够久（MENTION_STREAK_RESET_IDLE_SECONDS）就把连续 mention 回复计数清零。"""
+        last = self.last_mention_reply_times.get(context_key, 0.0)
+        if last and now - last >= self.MENTION_STREAK_RESET_IDLE_SECONDS:
+            self.mention_streak[context_key] = 0
+
+    def _mention_floor_blocked(self, context_key: tuple[int, int], now: float) -> bool:
+        """被连续 cue 到硬阈值以上、且离上次 mention 回复还不到地板冷却时间，就先跳过。
+
+        只拦病态连发（短时间内十几条），正常的 1 对 1 问答不会碰到这个阈值；
+        跳过时不调用 LLM，省一次不会被采用的调用。
+        """
+        self._maybe_reset_mention_streak(context_key, now)
+        if self.mention_streak.get(context_key, 0) < self.MENTION_STREAK_HARD_CAP:
+            return False
+        last = self.last_mention_reply_times.get(context_key, 0.0)
+        return now - last < self.MENTION_STREAK_FLOOR_COOLDOWN_SECONDS
 
     def _maybe_reset_ambient_streak(self, context_key: tuple[int, int], now: float) -> None:
         """安静够久（AMBIENT_STREAK_RESET_IDLE_SECONDS）就把连续插话计数清零。"""
@@ -294,6 +326,9 @@ class AIChatCog(commands.Cog):
             return
 
         if outcome.kind == AgentOutcomeKind.NO_REPLY or not outcome.should_send:
+            # 被 cue 时主动选择沉默：自己收住了，立刻解除 mention 连发限制。
+            if is_mention:
+                self.mention_streak[context_key] = 0
             return
 
         guild_id = message.guild.id
@@ -309,6 +344,9 @@ class AIChatCog(commands.Cog):
                 mood_manager.apply_bot_reply_cost(guild_id, cost=1.0)
             except discord.errors.HTTPException as exc:
                 _log.warning("[AGENT] cannot add reaction: %s", exc)
+            # 用 react 代替文字也是"收住了"，同样解除 mention 连发限制。
+            if is_mention:
+                self.mention_streak[context_key] = 0
             return
 
         if outcome.kind == AgentOutcomeKind.REPLY and outcome.reply_text:
@@ -326,6 +364,10 @@ class AIChatCog(commands.Cog):
             mood_manager.apply_bot_reply_cost(guild_id)
             sent = await message.channel.send(outcome.reply_text)
             self._record_bot_message(context_key, outcome.reply_text, sent)
+            if is_mention:
+                now = time.time()
+                self.mention_streak[context_key] = self.mention_streak.get(context_key, 0) + 1
+                self.last_mention_reply_times[context_key] = now
             return
 
     def _should_ignore(self, message: discord.Message) -> bool:
@@ -735,6 +777,15 @@ class AIChatCog(commands.Cog):
             _log.debug("[INTERRUPT] 忽略纯@ from %s", user_id)
             return
 
+        # 被连续 cue 到硬阈值以上、且还在地板冷却内，先跳过——只拦病态连发，
+        # 正常 1 对 1 问答不会碰到（见 MENTION_STREAK_HARD_CAP）。
+        if self._mention_floor_blocked(context_key, time.time()):
+            _log.debug(
+                "[INTERRUPT] mention 地板冷却命中，跳过（streak=%d）",
+                self.mention_streak.get(context_key, 0),
+            )
+            return
+
         _log.debug("[INTERRUPT] 延迟 %.1fs 回复 mention", delay)
         await asyncio.sleep(delay)
 
@@ -754,6 +805,7 @@ class AIChatCog(commands.Cog):
                 is_mentioned=True,
                 content_override=content,
                 trigger_type="mention",
+                mention_streak=self.mention_streak.get(context_key, 0),
             ),
             recent_messages=recent,
             bot_state=bot_state,
