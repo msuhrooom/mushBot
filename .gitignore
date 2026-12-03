@@ -18,6 +18,10 @@ data/*.json
 data/*.jsonl
 src/data/*.json
 src/data/*.jsonl
+/agent_traces.jsonl
+/mushbot-out.log
+/mushbot-filtered.log
+/mushbot.archive.gz
 
 # Local artifacts
 *.backup
