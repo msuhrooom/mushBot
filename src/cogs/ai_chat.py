@@ -157,8 +157,8 @@ class AIChatCog(commands.Cog):
         if self.followup_enabled and self.followup_service:
             asyncio.create_task(self._maybe_schedule_followup(message))
 
-        # 检查是否 @ bot
-        if self.bot.user in message.mentions:
+        # 检查是否 @ bot（含直接打名字"菇菇"，等效于被 @——很多人图省事只打名字）
+        if self._is_bot_mentioned(message):
             await self._handle_mention(message)
             return
         
@@ -478,7 +478,7 @@ class AIChatCog(commands.Cog):
         # Analyze sentiment and update mood (still guild-wide)
         sentiment = mood_manager.analyze_message_sentiment(message.content)
         is_compliment = any(kw in message.content for kw in self.COMPLIMENT_KEYWORDS)
-        is_mention = self.bot.user in message.mentions
+        is_mention = self._is_bot_mentioned(message)
         
         mood_manager.update_mood(
             guild_id=guild_id,
@@ -602,6 +602,18 @@ class AIChatCog(commands.Cog):
             content = content.replace(token, "")
         return content.strip()
 
+    def _is_named_mention(self, content: str) -> bool:
+        """消息文字里直接出现"菇菇"这个名字，视为等效于被 @。
+
+        很多人叫她时图省事，只打名字不真的 @（Discord 客户端里 @ 要选中才生效），
+        之前只认真 @ 会让这类"菇菇快点说这是谁"式的直接喊话被当成 ambient 漏过。
+        """
+        return self.bot_name in content
+
+    def _is_bot_mentioned(self, message: discord.Message) -> bool:
+        """判断这条消息是不是在喊菇菇：真 @ 或者文字里直接打了她的名字。"""
+        return self.bot.user in message.mentions or self._is_named_mention(message.content)
+
     async def _maybe_schedule_followup(self, message: discord.Message):
         """后台检测消息里是否有值得回访的将来计划，命中则排程一条回访。
 
@@ -659,7 +671,7 @@ class AIChatCog(commands.Cog):
         被 @ 的消息交给 mention 处理器回（别和它抢）；其余情况走统一发送闸门，
         闸门保证同一条消息不会既被 ack 又被插话各回一遍。
         """
-        if self.bot.user in message.mentions:
+        if self._is_bot_mentioned(message):
             return
         context_key = (message.guild.id, message.channel.id)
         if not self._claim_reply(message.id, context_key):
