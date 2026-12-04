@@ -939,6 +939,35 @@ async def test_mention_debounce_drops_stale_trigger_when_newer_arrives():
     assert msg1.channel.sent == []
 
 
+async def test_reply_debounce_catches_cross_path_race_with_ambient():
+    """复现真实事故：一条真 @ mention 还在等延迟，这期间一条没 @ 的消息走 ambient
+    路径（没有延迟）先调用完 LLM 并发送——mention 路径醒来后应该发现自己已经
+    过期了，放弃发送，不能让两条互不相关的回复都发出去。"""
+    bot_user = SimpleNamespace(id=999, mention="<@999>")
+    bot = SimpleNamespace(user=bot_user)
+    runtime = FakeRuntimeForCog(
+        AgentOutcome(kind=AgentOutcomeKind.REPLY, reply_text="ambient 的回复", should_send=True)
+    )
+    cog = AIChatCog(bot, SimpleNamespace(data_dir="data"), services=fake_services(runtime))
+    cog.MIN_MESSAGES_TO_CONSIDER = 1
+    cog.REPLY_COOLDOWN_SECONDS = 0
+
+    ai_chat_module.random.uniform = lambda _start, _end: 0.2  # mention 路径的延迟
+
+    mention_msg = FakeMessage("<@999> 知不知道柚子呀", mentions=[bot_user], id=600)
+    ambient_msg = FakeMessage("柚子很可爱的", mentions=[], id=601)
+
+    task1 = asyncio.create_task(cog.on_message(mention_msg))
+    await asyncio.sleep(0)  # 让 mention 路径先跑到它自己的 sleep(0.2) 那一步，完成登记
+    await cog.on_message(ambient_msg)  # ambient 路径没有延迟：直接登记为最新、调用并发送
+    await task1  # mention 路径的延迟结束后，发现自己已经不是最新的了
+
+    assert len(runtime.calls) == 1
+    assert runtime.calls[0][0].content == "柚子很可爱的"
+    assert ambient_msg.channel.sent == ["ambient 的回复"]
+    assert mention_msg.channel.sent == []
+
+
 async def test_mention_floor_blocks_pathological_burst():
     """超过硬阈值后，极短时间内的下一次 mention 直接跳过，不再调用 runtime。"""
     bot_user = SimpleNamespace(id=999, mention="<@999>")
