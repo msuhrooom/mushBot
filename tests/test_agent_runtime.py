@@ -826,6 +826,50 @@ async def test_ai_chat_cog_keeps_empty_mentions_outside_runtime():
     assert special_replies and special_replies[0] in ["何意味", "？？？", "？", "要干嘘", "这是何意味"]
 
 
+async def test_ai_chat_cog_treats_bot_name_text_as_mention():
+    """只在文字里打"菇菇"的名字、没真的 @ 到她，也该走 mention 判断路径（不是 ambient）。"""
+    bot_user = SimpleNamespace(id=999, mention="<@999>")
+    bot = SimpleNamespace(user=bot_user)
+    runtime = FakeRuntimeForCog(
+        AgentOutcome(
+            kind=AgentOutcomeKind.REPLY,
+            reply_text="name mention reply",
+            should_send=True,
+        )
+    )
+    cog = AIChatCog(bot, SimpleNamespace(data_dir="data"), services=fake_services(runtime))
+    ai_chat_module.random.uniform = lambda _start, _end: 0
+
+    named_message = FakeMessage("菇菇快点说这是谁", mentions=[])
+    await cog.on_message(named_message)
+
+    assert runtime.calls
+    agent_input_arg = runtime.calls[0][0]
+    assert agent_input_arg.is_mentioned is True
+    assert agent_input_arg.trigger_type == "mention"
+    # 没有真实 <@id> token，_strip_bot_mention 是 no-op，名字文本原样保留
+    assert agent_input_arg.content == "菇菇快点说这是谁"
+    assert named_message.channel.sent == ["name mention reply"]
+
+
+async def test_ai_chat_cog_ambient_message_without_name_or_mention_stays_ambient():
+    """既没真 @、文字里也没提到"菇菇"的普通消息，应该继续走 ambient 插话路径。"""
+    bot_user = SimpleNamespace(id=999, mention="<@999>")
+    bot = SimpleNamespace(user=bot_user)
+    runtime = FakeRuntimeForCog(AgentOutcome.no_reply())
+    cog = AIChatCog(bot, SimpleNamespace(data_dir="data"), services=fake_services(runtime))
+    cog.MIN_MESSAGES_TO_CONSIDER = 1
+    cog.REPLY_COOLDOWN_SECONDS = 0
+
+    message = FakeMessage("今天舞萌有活动吗", mentions=[])
+    await cog.on_message(message)
+
+    assert runtime.calls
+    agent_input_arg = runtime.calls[0][0]
+    assert agent_input_arg.is_mentioned is False
+    assert agent_input_arg.trigger_type == "ambient"
+
+
 async def test_mention_streak_increments_and_passed_to_agent_input():
     """连续被 cue 触发文字回复，streak 逐次 +1，且当前值会喂进下一次的 AgentInput。"""
     bot_user = SimpleNamespace(id=999, mention="<@999>")
