@@ -104,12 +104,16 @@ class AIChatCog(commands.Cog):
         self.mention_streak: dict[tuple[int, int], int] = {}  # (guild_id, channel_id) -> 连续 mention 回复次数
         self.last_mention_reply_times: dict[tuple[int, int], float] = {}
 
-        # mention 去抖：同一频道短时间内有好几条都"喊到了菇菇"（尤其是名字文本 mention，
-        # 群里随口提她名字太常见），每条各自走一遍延迟+LLM+发送，互不知道对方存在，
-        # 延迟一撞车就炸出好几条互不相关、像抢麦的回复。这里记"这个频道当前最新一条
-        # mention 触发消息的 id"；每条消息进 _handle_mention 时登记成自己，延迟结束后
-        # 如果发现自己已经不是最新那条，就放弃——把这一串话攒成一次性回应，而不是逐条抢答。
-        self._pending_mention_latest: dict[tuple[int, int], int] = {}
+        # 回复去抖：同一频道短时间内来了好几条都会触发回复的消息——不只是连续
+        # mention（尤其是名字文本 mention，群里随口提她名字太常见），mention 和
+        # ambient 两条路径也会撞车（一条真 @ 还在等延迟，另一条没 @ 的消息插话
+        # 路径没有延迟、更快跑完），各自独立调一次 LLM、各自发送，互不知道对方
+        # 存在，撞车就炸出好几条互不相关、像抢麦的回复。这里记"这个频道当前最新
+        # 一条触发了回复决策的消息 id"：mention 路径进 _handle_mention 时、
+        # ambient 路径真要调 LLM 前都登记成自己；_handle_agent_outcome 真正发送
+        # 之前再查一次，发现自己已经不是最新那条就放弃——把这几条攒成一次性
+        # 回应，而不是逐条抢答。
+        self._pending_reply_latest: dict[tuple[int, int], int] = {}
 
         # 统一发送闸门：记录"已回应过的消息 id"，防止多条异步路径对同一条消息各发一遍。
         # OrderedDict 当有界 LRU 用（够大覆盖并发窗口即可）。
@@ -195,6 +199,9 @@ class AIChatCog(commands.Cog):
             cooldown_count=state['cooldown'],
             recent_joke=state['recent_joke']
         )
+        # 登记成这个频道当前最新一条触发了回复决策的消息——给 _handle_agent_outcome
+        # 发送前的去抖检查用（见 __init__ 里 _pending_reply_latest 的注释）。
+        self._pending_reply_latest[context_key] = message.id
         outcome = await self.agent_runtime.handle_message(
             self._agent_input_from_message(message, is_mentioned=False),
             recent_messages=recent,
@@ -320,6 +327,15 @@ class AIChatCog(commands.Cog):
         is_mention: bool = False,
     ) -> None:
         _log = logging.getLogger("ai_chat")
+        # 发送前最后把关：等 LLM 调用这段时间里，这个频道可能又来了更新的触发消息
+        # （不管走的是 mention 还是 ambient 路径），那条会把 _pending_reply_latest
+        # 改成指向它自己——这时这条已经过期，放弃发送，交给最新那条去统一回应。
+        if self._pending_reply_latest.get(context_key) != message.id:
+            _log.debug(
+                "[AGENT] 有更新的触发消息到达，放弃这条已过期的回复（message_id=%s）",
+                message.id,
+            )
+            return
         if outcome.decision:
             _log.debug(
                 "[AGENT] %s - %s (confidence: %.1%%)",
@@ -751,7 +767,7 @@ class AIChatCog(commands.Cog):
         # 登记"这个频道当前最新一条 mention 触发消息"——这一步必须在任何 await 之前
         # 同步完成，这样如果等下面延迟的时候又来了新的 mention 触发，新消息会立刻
         # 覆盖这个登记，等本条延迟结束时一检查就知道自己已经不是最新的了。
-        self._pending_mention_latest[context_key] = message.id
+        self._pending_reply_latest[context_key] = message.id
 
         # 初始化状态
         self._init_channel_state(context_key)
@@ -788,7 +804,7 @@ class AIChatCog(commands.Cog):
 
         if is_empty and len(recent_empty_mentions) >= self.EMPTY_MENTION_THRESHOLD:
             await asyncio.sleep(delay)
-            if self._pending_mention_latest.get(context_key) != message.id:
+            if self._pending_reply_latest.get(context_key) != message.id:
                 _log.debug("[INTERRUPT] 有更新的 mention 到达，放弃这条纯@刷屏触发")
                 return
             if not self._claim_reply(message.id, context_key, check_cooldown=False):
@@ -816,7 +832,7 @@ class AIChatCog(commands.Cog):
         _log.debug("[INTERRUPT] 延迟 %.1fs 回复 mention", delay)
         await asyncio.sleep(delay)
 
-        if self._pending_mention_latest.get(context_key) != message.id:
+        if self._pending_reply_latest.get(context_key) != message.id:
             # 延迟这几秒里，同一频道又来了更新的 mention 触发——放弃这条旧的，
             # 让最新那条去回应，它的上下文里已经包含了这条（_record_message 先记下了），
             # 等于把这几条攒成一次性回应，而不是每条各自答一遍、互相抢麦。
