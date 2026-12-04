@@ -911,6 +911,34 @@ async def test_mention_streak_resets_on_react_and_no_reply():
     assert cog.mention_streak[(10, 20)] == 0
 
 
+async def test_mention_debounce_drops_stale_trigger_when_newer_arrives():
+    """短时间内同一频道有两条消息都触发了 mention（哪怕只是名字文本 mention，
+    没真 @），旧的那条应该被放弃，只让最新一条真正调用 LLM 并发送——
+    不该逐条抢答、各自答各自的，那样会炸出好几条互不相关的回复。"""
+    bot_user = SimpleNamespace(id=999, mention="<@999>")
+    bot = SimpleNamespace(user=bot_user)
+    runtime = FakeRuntimeForCog(
+        AgentOutcome(kind=AgentOutcomeKind.REPLY, reply_text="最新这条的回复", should_send=True)
+    )
+    cog = AIChatCog(bot, SimpleNamespace(data_dir="data"), services=fake_services(runtime))
+
+    delays = iter([0.2, 0.01])
+    ai_chat_module.random.uniform = lambda _start, _end: next(delays)
+
+    msg1 = FakeMessage("菇菇你看这个呆呆柚子", mentions=[], id=500)
+    msg2 = FakeMessage("菇菇你觉得这个叫谁呀", mentions=[], id=501)
+
+    task1 = asyncio.create_task(cog.on_message(msg1))
+    await asyncio.sleep(0)  # 让 task1 先跑到它自己的 sleep(0.2) 那一步，完成登记
+    await cog.on_message(msg2)  # 同步跑完：登记为最新，sleep(0.01) 后真正触发
+    await task1  # 等 msg1 的 0.2s 延迟结束，它此时发现自己已经不是最新的了
+
+    assert len(runtime.calls) == 1
+    assert runtime.calls[0][0].content == "菇菇你觉得这个叫谁呀"
+    assert msg2.channel.sent == ["最新这条的回复"]
+    assert msg1.channel.sent == []
+
+
 async def test_mention_floor_blocks_pathological_burst():
     """超过硬阈值后，极短时间内的下一次 mention 直接跳过，不再调用 runtime。"""
     bot_user = SimpleNamespace(id=999, mention="<@999>")
