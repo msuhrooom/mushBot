@@ -287,3 +287,26 @@ def test_mention_streak_hint_not_shown_for_ambient():
         _input(is_mentioned=False, mention_streak=99), None
     )
     assert "连续被 cue" not in msgs[1]["content"]
+
+
+def test_carried_mentions_are_named_in_mention_prompt():
+    """被去抖顶掉的那几条冲着她来的消息，要在 prompt 里点名让模型一起回应。"""
+    rt = BrainRuntime(FakeLLM([]))
+    plain = rt._build_messages(_input(content="那柚子呢", is_mentioned=True), None)
+    assert "还没回过" not in plain[1]["content"]
+
+    agent_input = _input(content="那柚子呢", is_mentioned=True)
+    agent_input.carried_mentions = ["Alice: 菇菇明天来吗"]
+    msgs = rt._build_messages(agent_input, None)
+    assert "- Alice: 菇菇明天来吗" in msgs[1]["content"]
+    assert "一起接住" in msgs[1]["content"]
+    assert "冲着你来的消息" in msgs[1]["content"]
+
+
+def test_carried_mentions_ignored_for_ambient():
+    rt = BrainRuntime(FakeLLM([]))
+    agent_input = _input(content="今天好热")
+    agent_input.carried_mentions = ["Alice: 菇菇明天来吗"]
+    msgs = rt._build_messages(agent_input, None)
+    assert "还没回过" not in msgs[1]["content"]
+    assert "最新消息: 今天好热" in msgs[1]["content"]
