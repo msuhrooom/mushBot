@@ -18,7 +18,7 @@ from services.memory_manager import get_memory_manager, MemoryImportance
 from services.user_profiler import get_user_profiler
 from services.app_services import AppServices
 from services.knowledge_v2 import KnowledgeService, KnowledgeCandidateService
-from chat.agent import AgentInput, AgentOutcome, AgentOutcomeKind, AgentRuntime
+from chat.agent import AgentInput, AgentOutcome, AgentOutcomeKind, AgentRuntime, AgentTrace
 from chat.context.context_builder import BotState, resolve_mention_tokens
 from chat.mood.mood_manager import mood_manager
 
@@ -104,16 +104,26 @@ class AIChatCog(commands.Cog):
         self.mention_streak: dict[tuple[int, int], int] = {}  # (guild_id, channel_id) -> 连续 mention 回复次数
         self.last_mention_reply_times: dict[tuple[int, int], float] = {}
 
-        # 回复去抖：同一频道短时间内来了好几条都会触发回复的消息——不只是连续
-        # mention（尤其是名字文本 mention，群里随口提她名字太常见），mention 和
-        # ambient 两条路径也会撞车（一条真 @ 还在等延迟，另一条没 @ 的消息插话
-        # 路径没有延迟、更快跑完），各自独立调一次 LLM、各自发送，互不知道对方
-        # 存在，撞车就炸出好几条互不相关、像抢麦的回复。这里记"这个频道当前最新
-        # 一条触发了回复决策的消息 id"：mention 路径进 _handle_mention 时、
-        # ambient 路径真要调 LLM 前都登记成自己；_handle_agent_outcome 真正发送
-        # 之前再查一次，发现自己已经不是最新那条就放弃——把这几条攒成一次性
-        # 回应，而不是逐条抢答。
+        # 回复去抖：同一频道短时间内来了好几条都会触发回复的消息，各自独立调一次
+        # LLM、各自发送，会炸出好几条互不相关、像抢麦的回复。这里记"这个频道当前
+        # 最新一条触发了回复决策的消息 id"：真要处理的 mention、真要调 LLM 的 ambient
+        # 都登记成自己；_handle_agent_outcome 发送之前再查一次，已经不是最新就放弃。
+        # 三条规则保证"攒成一次回应"不会变成"把该答的丢掉"：
+        #   1. 冲着她来的消息优先：有 mention 正在处理时，后到的 ambient 不登记、不单独
+        #      决策（见 _mentions_in_flight）——它已经进了 recent_messages，mention
+        #      那次回应看得到它。否则一条真 @ 的提问会被别人随口一句话顶掉。
+        #   2. mention 顶掉 mention 时，被顶掉那条的内容由新的那条带着一起回应
+        #      （见 _unanswered_mentions → AgentInput.carried_mentions）。
+        #   3. 不会真去处理的 mention（被忽略的纯 @、被地板冷却挡住的）不登记，
+        #      免得它自己不答、还把前面在等的那条顶掉。
         self._pending_reply_latest: dict[tuple[int, int], int] = {}
+        self._mentions_in_flight: dict[tuple[int, int], int] = {}
+        # (timestamp, message_id, "说话人: 内容")，只保留 CARRIED_MENTION_MAX_AGE_SECONDS 内的
+        self._unanswered_mentions: dict[tuple[int, int], list[tuple[float, int, str]]] = {}
+        self.CARRIED_MENTION_MAX_AGE_SECONDS = 60
+
+        # 被闸门丢掉的触发也写一条 trace（kind=dropped），不然线上查不出"她为什么没回"。
+        self.trace_recorder = getattr(services, "agent_trace_recorder", None) if services else None
 
         # 统一发送闸门：记录"已回应过的消息 id"，防止多条异步路径对同一条消息各发一遍。
         # OrderedDict 当有界 LRU 用（够大覆盖并发窗口即可）。
@@ -191,6 +201,10 @@ class AIChatCog(commands.Cog):
         if now - self.last_reply_times.get(context_key, 0) < self._effective_reply_cooldown(context_key):
             return
 
+        if self._mentions_in_flight.get(context_key, 0) > 0:
+            self._note_drop(message, "deferred_to_pending_mention", trigger_type="ambient")
+            return
+
         mood_state = mood_manager.get_mood_state(guild_id)
         bot_state = BotState(
             mood=mood_state.current_mood.value,
@@ -218,6 +232,7 @@ class AIChatCog(commands.Cog):
         content_override: str | None = None,
         trigger_type: str = "ambient",
         mention_streak: int = 0,
+        carried_mentions: list[str] | None = None,
     ) -> AgentInput:
         has_image = len(message.attachments) > 0 and any(
             att.content_type and att.content_type.startswith('image/')
@@ -244,7 +259,67 @@ class AIChatCog(commands.Cog):
             message_length=len(content),
             trigger_type=trigger_type,
             mention_streak=mention_streak,
+            carried_mentions=list(carried_mentions or []),
         )
+
+    def _note_unanswered_mention(
+        self, context_key: tuple[int, int], message: discord.Message, content: str
+    ) -> None:
+        now = time.time()
+        readable = resolve_mention_tokens(content, message, self.bot.user.id, self.bot_name)
+        entries = [
+            e for e in self._unanswered_mentions.get(context_key, [])
+            if now - e[0] < self.CARRIED_MENTION_MAX_AGE_SECONDS
+        ]
+        entries.append((now, message.id, f"{message.author.display_name}: {readable}"))
+        self._unanswered_mentions[context_key] = entries
+
+    def _carried_mentions(self, context_key: tuple[int, int], own_message_id: int) -> list[str]:
+        """这个频道里还没被回应过的其他 mention（被本条顶掉的那些），交给本条一起回应。"""
+        now = time.time()
+        return [
+            text for ts, message_id, text in self._unanswered_mentions.get(context_key, [])
+            if message_id != own_message_id and now - ts < self.CARRIED_MENTION_MAX_AGE_SECONDS
+        ]
+
+    def _note_drop(
+        self,
+        message: discord.Message,
+        reason: str,
+        *,
+        trigger_type: str,
+        reply_text: str = "",
+        reaction: str = "",
+    ) -> None:
+        """记一次"触发了但被闸门丢掉"：日志 + trace，都不影响主流程。"""
+        logging.getLogger("ai_chat").info(
+            "[gate] dropped %s trigger message_id=%s reason=%s", trigger_type, message.id, reason
+        )
+        if not self.trace_recorder:
+            return
+        try:
+            self.trace_recorder.record(
+                AgentTrace(
+                    trigger_type=trigger_type,
+                    input={
+                        "guild_id": message.guild.id,
+                        "channel_id": message.channel.id,
+                        "user_id": message.author.id,
+                        "content": message.content,
+                        "is_mentioned": trigger_type == "mention",
+                    },
+                    decision={"action": "dropped", "reasoning": reason},
+                    outcome={
+                        "kind": "dropped",
+                        "should_send": False,
+                        "reply_text": reply_text,
+                        "reaction": reaction,
+                        "failure_reason": reason,
+                    },
+                )
+            )
+        except Exception as exc:
+            logging.getLogger("ai_chat").warning("[gate] drop trace failed: %s", exc)
 
     def _maybe_reset_mention_streak(self, context_key: tuple[int, int], now: float) -> None:
         """安静够久（MENTION_STREAK_RESET_IDLE_SECONDS）就把连续 mention 回复计数清零。"""
@@ -330,15 +405,22 @@ class AIChatCog(commands.Cog):
         # 发送前最后把关：等 LLM 调用这段时间里，这个频道可能又来了更新的触发消息
         # （不管走的是 mention 还是 ambient 路径），那条会把 _pending_reply_latest
         # 改成指向它自己——这时这条已经过期，放弃发送，交给最新那条去统一回应。
+        trigger_type = "mention" if is_mention else "ambient"
         if self._pending_reply_latest.get(context_key) != message.id:
-            _log.debug(
-                "[AGENT] 有更新的触发消息到达，放弃这条已过期的回复（message_id=%s）",
-                message.id,
-            )
+            # 只在真的有东西被丢掉时留痕；本来就决定沉默的不用记。
+            # 被顶掉的 mention 还留在 _unanswered_mentions 里，由顶掉它的那条带着回应。
+            if outcome.should_send:
+                self._note_drop(
+                    message,
+                    "superseded_after_generation",
+                    trigger_type=trigger_type,
+                    reply_text=outcome.reply_text,
+                    reaction=outcome.reaction,
+                )
             return
         if outcome.decision:
             _log.debug(
-                "[AGENT] %s - %s (confidence: %.1%%)",
+                "[AGENT] %s - %s (confidence: %.0f%%)",
                 outcome.decision.action.value,
                 outcome.decision.reasoning,
                 outcome.decision.confidence * 100,
@@ -347,6 +429,10 @@ class AIChatCog(commands.Cog):
         if outcome.kind == AgentOutcomeKind.FAILED:
             _log.warning("[AGENT] failed: %s", outcome.failure_reason)
             return
+
+        if is_mention:
+            # 这次决策看过了到目前为止所有冲着她来的消息，不管选择说话还是沉默都算处理过了。
+            self._unanswered_mentions.pop(context_key, None)
 
         if outcome.kind == AgentOutcomeKind.NO_REPLY or not outcome.should_send:
             # 被 cue 时主动选择沉默：自己收住了，立刻解除 mention 连发限制。
@@ -378,7 +464,12 @@ class AIChatCog(commands.Cog):
             if not self._claim_reply(
                 message.id, context_key, check_cooldown=not is_mention
             ):
-                _log.debug("[AGENT] reply suppressed (already responded / cooldown)")
+                self._note_drop(
+                    message,
+                    "claim_refused_already_responded_or_cooldown",
+                    trigger_type=trigger_type,
+                    reply_text=outcome.reply_text,
+                )
                 return
             if self._is_joke(outcome.reply_text):
                 state['recent_joke'] = True
@@ -764,15 +855,9 @@ class AIChatCog(commands.Cog):
         context_key = (guild_id, channel_id)
         user_id = message.author.id
 
-        # 登记"这个频道当前最新一条 mention 触发消息"——这一步必须在任何 await 之前
-        # 同步完成，这样如果等下面延迟的时候又来了新的 mention 触发，新消息会立刻
-        # 覆盖这个登记，等本条延迟结束时一检查就知道自己已经不是最新的了。
-        self._pending_reply_latest[context_key] = message.id
-
         # 初始化状态
         self._init_channel_state(context_key)
-        state = self.joke_state[context_key]
-        
+
         # 初始化 mention 追踪 - 按 channel 维度
         if context_key not in self.recent_mentions:
             self.recent_mentions[context_key] = {}
@@ -802,7 +887,10 @@ class AIChatCog(commands.Cog):
         
         _log = logging.getLogger("ai_chat")
 
+        # 下面三个分支在各自的第一个 await 之前都是同步的；"登记成最新"必须留在
+        # 这段同步区里，后到的触发才能立刻看到并顶掉/让路。
         if is_empty and len(recent_empty_mentions) >= self.EMPTY_MENTION_THRESHOLD:
+            self._pending_reply_latest[context_key] = message.id
             await asyncio.sleep(delay)
             if self._pending_reply_latest.get(context_key) != message.id:
                 _log.debug("[INTERRUPT] 有更新的 mention 到达，放弃这条纯@刷屏触发")
@@ -823,20 +911,33 @@ class AIChatCog(commands.Cog):
         # 被连续 cue 到硬阈值以上、且还在地板冷却内，先跳过——只拦病态连发，
         # 正常 1 对 1 问答不会碰到（见 MENTION_STREAK_HARD_CAP）。
         if self._mention_floor_blocked(context_key, time.time()):
-            _log.debug(
-                "[INTERRUPT] mention 地板冷却命中，跳过（streak=%d）",
-                self.mention_streak.get(context_key, 0),
-            )
+            self._note_drop(message, "mention_floor_cooldown", trigger_type="mention")
             return
 
-        _log.debug("[INTERRUPT] 延迟 %.1fs 回复 mention", delay)
+        self._pending_reply_latest[context_key] = message.id
+        self._note_unanswered_mention(context_key, message, content)
+        self._mentions_in_flight[context_key] = self._mentions_in_flight.get(context_key, 0) + 1
+        try:
+            await self._answer_mention(message, content, context_key, delay)
+        finally:
+            self._mentions_in_flight[context_key] -= 1
+
+    async def _answer_mention(
+        self,
+        message: discord.Message,
+        content: str,
+        context_key: tuple[int, int],
+        delay: float,
+    ) -> None:
+        guild_id = message.guild.id
+        state = self.joke_state[context_key]
+        logging.getLogger("ai_chat").debug("[INTERRUPT] 延迟 %.1fs 回复 mention", delay)
         await asyncio.sleep(delay)
 
         if self._pending_reply_latest.get(context_key) != message.id:
-            # 延迟这几秒里，同一频道又来了更新的 mention 触发——放弃这条旧的，
-            # 让最新那条去回应，它的上下文里已经包含了这条（_record_message 先记下了），
-            # 等于把这几条攒成一次性回应，而不是每条各自答一遍、互相抢麦。
-            _log.debug("[INTERRUPT] 有更新的 mention 到达，放弃这条旧触发（message_id=%s）", message.id)
+            # 延迟这几秒里又来了更新的 mention：让它去回应，本条的内容它会通过
+            # carried_mentions 带上，攒成一次回应而不是各答各的。
+            self._note_drop(message, "superseded_by_newer_mention", trigger_type="mention")
             return
 
         recent = await self._get_context_messages(context_key, message)
@@ -856,6 +957,7 @@ class AIChatCog(commands.Cog):
                 content_override=content,
                 trigger_type="mention",
                 mention_streak=self.mention_streak.get(context_key, 0),
+                carried_mentions=self._carried_mentions(context_key, message.id),
             ),
             recent_messages=recent,
             bot_state=bot_state,

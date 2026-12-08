@@ -387,11 +387,28 @@ class BrainRuntime:
             if trigger == "mention" and streak >= MENTION_STREAK_HINT_THRESHOLD
             else ""
         )
+        # 回复去抖把几条冲着她来的消息攒成一次回应时，被顶掉的那几条由这里点名，
+        # 不然模型只盯着触发的这一条答，前面那条提问就石沉大海了。
+        carried = [str(c) for c in (getattr(agent_input, "carried_mentions", None) or [])][:3]
+        carried_hint = (
+            "（刚才这几秒里还有别的消息也是冲着你来的，还没回过：\n"
+            + "".join(f"- {c}\n" for c in carried)
+            + "这次用一条消息一起接住，别只答最后一条。）\n"
+            if trigger == "mention" and carried
+            else ""
+        )
+        # mention 回复前有几秒延迟，触发消息后面可能已经又有人说话了，它不一定是"最新"的。
+        trigger_line = (
+            f"冲着你来的消息（{speaker} 说的）: {content}"
+            if trigger == "mention"
+            else f"最新消息: {content}"
+        )
         user_prompt = (
             f"触发类型: {trigger}\n"
             f"{note_line}"
             f"{streak_hint}"
-            f"最新消息: {content}\n\n"
+            f"{carried_hint}"
+            f"{trigger_line}\n\n"
             f"{context_text}\n"
             "用工具决定你要做什么。可以组合多个工具。"
         )

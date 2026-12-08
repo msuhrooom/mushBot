@@ -146,6 +146,10 @@ class AgentInput:
         当前频道"连续被 @ /回复触发回复"的次数（由 ai_chat 维护，ambient 触发恒为 0）。
         喂给 brain_runtime，超过软阈值时在 prompt 里提示模型该收着点——
         mention 路径天然不走 ambient_streak 的冷却/指数退避，这是给它配的平行信号。
+
+    carried_mentions
+        同一频道里刚被本条顶掉、还没回应过的其他 mention（"说话人: 内容"），
+        由 ai_chat 的回复去抖填入，brain_runtime 会提示模型一起回应。
     """
     guild_id: int
     channel_id: int
@@ -162,6 +166,7 @@ class AgentInput:
     message_length: int = 0
     trigger_type: str = "ambient"
     mention_streak: int = 0
+    carried_mentions: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -323,24 +328,28 @@ class AgentContextAssembler:
         """
         # --- 步骤 1：从历史消息构建对话上下文 ---
         # 只取最近 10 条，避免 prompt 过长；ContextBuilder 负责格式化
+        window = recent_messages[-10:]
         conversation = self.context_builder.build_from_message_data(
-            message_data=recent_messages[-10:],
+            message_data=window,
             bot_state=bot_state,
             bot_user_id=agent_input.bot_user_id,
             guild_name=agent_input.guild_name,
             channel_name=agent_input.channel_name,
         )
 
-        # --- 步骤 2：用预处理后的 content 覆写最后一条消息 ---
+        # --- 步骤 2：用预处理后的 content 覆写触发消息 ---
         # 数据库里存的是原始消息（含 "@菇菇"），但 agent_input.content 已经剥离了
         # @ 前缀。planner 和 reply generator 都应该看去掉 @ 之后的文本，否则
         # LLM 会在 prompt 里看到 "@菇菇 你好吗" 而不是 "你好吗"。
         # 但注意：图片描述会在 cog 层以 "[图：...]" 追加到 recent_messages。
         # 覆写时必须保留这个视觉缓存，否则 planner 会以为自己看不到图。
-        if conversation.recent_messages:
-            conversation.recent_messages[-1].content = self._merge_visual_context(
+        # 触发消息不一定是最后一条：mention 回复前有几秒延迟，这期间别人说的话会排在
+        # 它后面——按 message_id 找，别把别人那条的内容盖成触发消息的内容。
+        trigger_index = self._trigger_index(window, agent_input.message_id)
+        if trigger_index is not None:
+            conversation.recent_messages[trigger_index].content = self._merge_visual_context(
                 agent_input.content,
-                conversation.recent_messages[-1].content,
+                conversation.recent_messages[trigger_index].content,
             )
 
         context_errors: dict[str, str] = {}
@@ -419,6 +428,22 @@ class AgentContextAssembler:
             knowledge_retrieval_enabled=self.knowledge_service is not None,
             context_errors=context_errors,
         )
+
+    @staticmethod
+    def _trigger_index(window: list[tuple], message_id: int) -> Optional[int]:
+        """触发消息在 window 里的下标；不在窗口里返回 None（不覆写任何一条）。
+
+        没有 message_id、或记录里拿不到消息 id（旧调用方 / 测试替身）时退回最后一条。
+        """
+        if not window:
+            return None
+        ids = [getattr(record[5], "id", None) for record in window]
+        if message_id and any(i is not None for i in ids):
+            for index in range(len(ids) - 1, -1, -1):
+                if ids[index] == message_id:
+                    return index
+            return None
+        return len(window) - 1
 
     @staticmethod
     def _merge_visual_context(current_content: str, stored_content: str) -> str:
@@ -663,7 +688,9 @@ class AgentRuntime:
         else:
             action = ActionType.NO_REPLY
             outcome = AgentOutcome.no_reply()
-        reasoning = f"brain live ({live.rounds}轮)" + (f" +{effects}" if effects else "")
+        reasoning = f"brain live ({live.rounds}轮, {live.latency_ms}ms)" + (
+            f" +{effects}" if effects else ""
+        )
         if live.status != "ok":
             reasoning += f" [error: {live.error}]"
         decision = AgentDecision(action=action, reasoning=reasoning, confidence=1.0)

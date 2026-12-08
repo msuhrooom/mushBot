@@ -937,18 +937,24 @@ async def test_mention_debounce_drops_stale_trigger_when_newer_arrives():
     assert runtime.calls[0][0].content == "菇菇你觉得这个叫谁呀"
     assert msg2.channel.sent == ["最新这条的回复"]
     assert msg1.channel.sent == []
+    # 被顶掉的那条不能石沉大海：由顶掉它的这条带着一起回应。
+    assert runtime.calls[0][0].carried_mentions == ["Alice: 菇菇你看这个呆呆柚子"]
+    # 回应完就清掉，不会拖到下一次无关的 mention 里。
+    assert cog._carried_mentions((10, 20), own_message_id=0) == []
 
 
-async def test_reply_debounce_catches_cross_path_race_with_ambient():
-    """复现真实事故：一条真 @ mention 还在等延迟，这期间一条没 @ 的消息走 ambient
-    路径（没有延迟）先调用完 LLM 并发送——mention 路径醒来后应该发现自己已经
-    过期了，放弃发送，不能让两条互不相关的回复都发出去。"""
+async def test_pending_mention_is_not_superseded_by_ambient_chatter():
+    """复现真实事故的另一半：一条真 @ 的提问还在等延迟，这期间别人随口说了一句没 @ 的话。
+    后到的那句不能把提问顶掉（顶掉的话接手的是 ambient 决策，默认沉默，提问就没人答了），
+    也不能自己再单独答一遍——让 mention 那次回应去答，它的上下文里看得到后到的这句。"""
     bot_user = SimpleNamespace(id=999, mention="<@999>")
     bot = SimpleNamespace(user=bot_user)
     runtime = FakeRuntimeForCog(
-        AgentOutcome(kind=AgentOutcomeKind.REPLY, reply_text="ambient 的回复", should_send=True)
+        AgentOutcome(kind=AgentOutcomeKind.REPLY, reply_text="mention 的回复", should_send=True)
     )
-    cog = AIChatCog(bot, SimpleNamespace(data_dir="data"), services=fake_services(runtime))
+    services = fake_services(runtime)
+    services.agent_trace_recorder = CollectingTraceRecorder()
+    cog = AIChatCog(bot, SimpleNamespace(data_dir="data"), services=services)
     cog.MIN_MESSAGES_TO_CONSIDER = 1
     cog.REPLY_COOLDOWN_SECONDS = 0
 
@@ -959,13 +965,103 @@ async def test_reply_debounce_catches_cross_path_race_with_ambient():
 
     task1 = asyncio.create_task(cog.on_message(mention_msg))
     await asyncio.sleep(0)  # 让 mention 路径先跑到它自己的 sleep(0.2) 那一步，完成登记
-    await cog.on_message(ambient_msg)  # ambient 路径没有延迟：直接登记为最新、调用并发送
-    await task1  # mention 路径的延迟结束后，发现自己已经不是最新的了
+    await cog.on_message(ambient_msg)  # 有 mention 在处理：这条让路，不单独决策
+    await task1
 
     assert len(runtime.calls) == 1
-    assert runtime.calls[0][0].content == "柚子很可爱的"
-    assert ambient_msg.channel.sent == ["ambient 的回复"]
-    assert mention_msg.channel.sent == []
+    agent_input, recent, _bot_state = runtime.calls[0]
+    assert agent_input.is_mentioned is True
+    assert agent_input.content == "知不知道柚子呀"
+    assert "柚子很可爱的" in [record[2] for record in recent]
+    assert mention_msg.channel.sent == ["mention 的回复"]
+    assert ambient_msg.channel.sent == []
+    # 让路这件事要在 trace 里查得到。
+    dropped = [t for t in services.agent_trace_recorder.traces if t["outcome"]["kind"] == "dropped"]
+    assert [t["decision"]["reasoning"] for t in dropped] == ["deferred_to_pending_mention"]
+    assert dropped[0]["input"]["content"] == "柚子很可爱的"
+    # 处理完就解除，之后的 ambient 照常走自己的决策。
+    assert cog._mentions_in_flight[(10, 20)] == 0
+
+
+async def test_ignored_empty_mention_does_not_supersede_pending_mention():
+    """有人 @ 她提问，紧接着另一个人发了个会被忽略的纯 @——纯 @ 自己不答，
+    也不该把前面那条在等的提问顶掉。"""
+    bot_user = SimpleNamespace(id=999, mention="<@999>")
+    bot = SimpleNamespace(user=bot_user)
+    runtime = FakeRuntimeForCog(
+        AgentOutcome(kind=AgentOutcomeKind.REPLY, reply_text="答了", should_send=True)
+    )
+    cog = AIChatCog(bot, SimpleNamespace(data_dir="data"), services=fake_services(runtime))
+    ai_chat_module.random.uniform = lambda _start, _end: 0.05
+
+    question = FakeMessage("<@999> 明天几点集合", mentions=[bot_user], id=700)
+    bare_ping = FakeMessage("<@999>", mentions=[bot_user], id=701)
+
+    task1 = asyncio.create_task(cog.on_message(question))
+    await asyncio.sleep(0)
+    await cog.on_message(bare_ping)
+    await task1
+
+    assert len(runtime.calls) == 1
+    assert runtime.calls[0][0].content == "明天几点集合"
+    assert question.channel.sent == ["答了"]
+
+
+async def test_dropped_reply_after_generation_is_traced():
+    """已经生成好、但发送前被更新的触发顶掉的回复，要带着原文进 trace。"""
+    bot_user = SimpleNamespace(id=999, mention="<@999>")
+    bot = SimpleNamespace(user=bot_user)
+    runtime = FakeRuntimeForCog(AgentOutcome.no_reply())
+    services = fake_services(runtime)
+    services.agent_trace_recorder = CollectingTraceRecorder()
+    cog = AIChatCog(bot, SimpleNamespace(data_dir="data"), services=services)
+
+    stale = FakeMessage("今天好热", mentions=[], id=800)
+    cog._init_channel_state((10, 20))
+    cog._pending_reply_latest[(10, 20)] = 801  # 已经有更新的触发登记了
+    await cog._handle_agent_outcome(
+        stale,
+        AgentOutcome(kind=AgentOutcomeKind.REPLY, reply_text="是挺热的", should_send=True),
+        (10, 20),
+    )
+
+    assert stale.channel.sent == []
+    assert len(services.agent_trace_recorder.traces) == 1
+    trace = services.agent_trace_recorder.traces[0]
+    assert trace["outcome"]["kind"] == "dropped"
+    assert trace["outcome"]["reply_text"] == "是挺热的"
+    assert trace["decision"]["reasoning"] == "superseded_after_generation"
+
+
+async def test_context_assembler_rewrites_trigger_message_not_the_latest_one():
+    """mention 回复前有几秒延迟，这期间别人说的话排在触发消息后面。
+    剥掉 @ 的内容要写回触发消息本身，不能把别人那条盖掉。"""
+    assembler = AgentContextAssembler(
+        ContextBuilder(bot_name="菇菇"),
+        memory_recall_service=None,
+        knowledge_service=None,
+    )
+    now = datetime.now().timestamp()
+
+    def record(message_id, user_id, name, content):
+        msg_obj = SimpleNamespace(
+            id=message_id, author=SimpleNamespace(display_name=name), reference=None, mentions=[]
+        )
+        return (now, user_id, content, False, False, msg_obj)
+
+    trigger = mention_input("明天几点集合")
+    trigger.message_id = 900
+    context = await assembler.build(
+        trigger,
+        [
+            record(900, 30, "Alice", "<@999> 明天几点集合"),
+            record(901, 31, "Bob", "我也想知道"),
+        ],
+        BotState(),
+    )
+
+    contents = [m.content for m in context.conversation.recent_messages]
+    assert contents == ["明天几点集合", "我也想知道"]
 
 
 async def test_mention_floor_blocks_pathological_burst():
