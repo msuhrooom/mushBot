@@ -1,4 +1,4 @@
-py-cord[voice] @ git+https://github.com/Pycord-Development/pycord.git@master
+py-cord[voice] @ git+https://github.com/Pycord-Development/pycord.git@b6dc8274d8886828027cca1b56366b256a74bb04
 yt-dlp>=2025.12.8
 python-dotenv>=1.2.1
 pydub>=0.25.1

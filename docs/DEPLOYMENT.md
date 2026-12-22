@@ -1,6 +1,6 @@
 # VPS CI/CD Deployment
 
-This project deploys from GitHub Actions to a VPS whenever `master` is pushed.
+This project deploys from GitHub Actions to a VPS whenever `main` is pushed.
 The VPS runs the bot with PM2.
 
 ## VPS setup
@@ -13,7 +13,7 @@ sudo apt install -y python3 python3-pip python3-venv python3-dev build-essential
 sudo npm install -g pm2
 ```
 
-The workflow writes `/home/<VPS_USER>/mushBot/.env` from GitHub Secrets on every deployment. Runtime data and local speech models stay on the VPS.
+The workflow writes `/home/<VPS_USER>/mushBot/.env` from GitHub Secrets on every deployment. Runtime data, local speech models, and daily news images (`assets/news_images/`) stay on the VPS and are not stored in this repository.
 
 ## GitHub repository secrets
 
