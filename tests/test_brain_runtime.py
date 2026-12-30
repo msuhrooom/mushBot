@@ -35,14 +35,10 @@ def _resp(*calls, content=""):
 
 
 class FakeLLM:
-    def __init__(self, responses, chat_reply=None, chat_error=None):
+    def __init__(self, responses):
         self.responses = list(responses)
         self.message_history = []  # 每次调用时收到的 messages 快照
-        # 二段式/卖萌词轻量自检（_check_and_fix_tone）用的 chat()：
-        # chat_reply 固定返回值；chat_error 设了就抛异常，验证 fail-open。
-        self.chat_reply = chat_reply
-        self.chat_error = chat_error
-        self.chat_calls = []  # 每次 chat() 收到的 messages 快照
+        self.chat_calls = []  # run() 不该再额外调 chat()；留着给测试断言
 
     async def chat_with_tools(self, messages, **kwargs):
         self.message_history.append(list(messages))
@@ -50,15 +46,7 @@ class FakeLLM:
 
     async def chat(self, messages, **kwargs):
         self.chat_calls.append(list(messages))
-        if self.chat_error is not None:
-            raise self.chat_error
-        if self.chat_reply is not None:
-            return self.chat_reply
-        # 默认原样回显草稿（模拟"没命中违规"），不影响不关心 tone check 的既有测试。
-        user_content = messages[-1]["content"]
-        marker = "草稿回复: "
-        idx = user_content.find(marker)
-        return user_content[idx + len(marker):] if idx != -1 else user_content
+        return ""
 
 
 class FakeSearch:
@@ -109,41 +97,13 @@ async def test_reply_terminal_strips_emoji():
     assert out.rounds == 1
 
 
-async def test_tone_check_rewrites_two_part_structure():
-    # 草稿是"复述+反应"的二段式；tone-check 命中后改写成只保留反应那半句。
-    llm = FakeLLM(
-        [_resp(("reply", {"text": "玩偶都出国旅游了，我还在这躺着"}))],
-        chat_reply="我还在这躺着",
-    )
+async def test_reply_draft_is_sent_as_written_without_second_llm_pass():
+    # 回复草稿不再过第二次 LLM 改写：模型写了什么就发什么（只剥 emoji）。
+    llm = FakeLLM([_resp(("reply", {"text": "玩偶都出国旅游了，我还在这躺着呜呜呜"}))])
     out = await BrainRuntime(llm).run(_input(content="看我家玩偶出国旅游的照片"), None)
     assert out.kind == "reply"
-    assert out.reply_text == "我还在这躺着"
-    assert len(llm.chat_calls) == 1
-
-
-async def test_tone_check_fails_open_on_error():
-    # tone-check 调用本身失败（超时/网络错）要 fail-open：原样发草稿，不能让自检
-    # 的不可用拖垮主回复链路。
-    llm = FakeLLM(
-        [_resp(("reply", {"text": "还挺可爱的"}))],
-        chat_error=RuntimeError("timeout"),
-    )
-    out = await BrainRuntime(llm).run(_input(), None)
-    assert out.kind == "reply"
-    assert out.reply_text == "还挺可爱的"
-
-
-async def test_tone_check_empty_result_downgrades_to_no_reply():
-    # tone-check 判断"改写后啥都不剩"（比如整句就是口头禅本身）时，应该直接沉默，
-    # 而不是发一句空话。
-    llm = FakeLLM(
-        [_resp(("reply", {"text": "喵"}))],
-        chat_reply="",
-    )
-    out = await BrainRuntime(llm).run(_input(), None)
-    assert out.kind == "no_reply"
-    assert out.reply_text == ""
-    assert out.should_send is False
+    assert out.reply_text == "玩偶都出国旅游了，我还在这躺着呜呜呜"
+    assert llm.chat_calls == []
 
 
 async def test_react_terminal_keeps_emoji():

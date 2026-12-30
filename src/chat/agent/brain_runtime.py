@@ -66,27 +66,6 @@ def strip_emoji(text: str) -> str:
     return _EMOJI_RE.sub("", text).strip()
 
 
-# 二段式/卖萌词的轻量自检：不用正则套模式——像"恋恋这是被带着环游深圳了呀"这种没有
-# 标点分隔、复述和反应融成一个分句的违规，规则很难稳定命中，改用一次极小的专用 LLM
-# 调用做语义判断。只问结构和用词两件事，命中就只输出改写后保留反应半句的新版本。
-_TONE_CHECK_SYSTEM_PROMPT = (
-    "你在给另一个模型的草稿回复做轻量复查，只做结构和用词两件事，不做别的修改。\n"
-    "判断草稿是不是「复述触发消息的内容 + 再接一句反应/评价」拼出来的——不管有没有标点"
-    "分隔，不管收尾是夸张感叹还是「呀/呢/啊/是吧/了吧」这类日常语气词，只要是这个结构就算命中。\n"
-    "同时检查草稿里有没有「喵」「呜呜呜」「QAQ」「QwQ」这几个词。\n"
-    "命中任意一条：只输出改写后的新版本——删掉复述部分、只留反应那半句，并去掉这几个禁用词，"
-    "不要解释、不要加引号。\n"
-    "两条都没命中：原样输出草稿本身，一个字都不要改，不要加引号、不要解释。"
-)
-
-
-def _build_tone_check_messages(trigger_content: str, draft: str) -> list[dict[str, str]]:
-    return [
-        {"role": "system", "content": _TONE_CHECK_SYSTEM_PROMPT},
-        {"role": "user", "content": f"触发消息: {trigger_content}\n草稿回复: {draft}"},
-    ]
-
-
 @dataclass(frozen=True)
 class LiveSideEffect:
     """循环里已执行的一次副作用（schedule_followup / remember）。"""
@@ -182,17 +161,9 @@ class BrainRuntime:
         started = time.monotonic()
         outcome = LiveOutcome()
         try:
-            outcome = await self._run_rounds(agent_input, agent_context, search_allowed, outcome)
-            # 二段式/卖萌词轻量自检：只在真的要发文字时跑一次，react/stay_silent/no_reply
-            # 完全不受影响，不增加那些路径的开销（见 _check_and_fix_tone）。
-            if outcome.kind == "reply" and outcome.reply_text:
-                fixed = await self._check_and_fix_tone(outcome.reply_text, agent_input)
-                if fixed:
-                    outcome.reply_text = fixed
-                else:
-                    outcome.kind = "no_reply"
-                    outcome.reply_text = ""
-            return outcome
+            # 草稿原样发出：2026-12 试过在这里加一次 LLM 自检改写（去二段式/卖萌词），
+            # 随 prompt 一起回滚了——见 brain.py 里 _BRAIN_PERSONA 上方的说明。
+            return await self._run_rounds(agent_input, agent_context, search_allowed, outcome)
         except Exception as exc:  # 顶层兜底，cog 永远拿到有效 outcome
             logger.exception("Brain runtime failed")
             outcome.status = "error"
@@ -219,7 +190,7 @@ class BrainRuntime:
         search_allowed: bool,
         outcome: LiveOutcome,
     ) -> LiveOutcome:
-        """原 run() 的多轮 function-calling 循环主体，拆出来给 run() 在外层接自检。"""
+        """多轮 function-calling 循环主体。"""
         ctx = BrainContext(
             agent_input=agent_input,
             agent_context=agent_context,
@@ -277,28 +248,6 @@ class BrainRuntime:
 
         # 轮数用尽仍未收口：保持安静（副作用已执行）。
         return outcome
-
-    async def _check_and_fix_tone(self, draft: str, agent_input: Any) -> str:
-        """二段式/卖萌词轻量自检：命中就改写，调用本身失败就原样放行（fail-open）。
-
-        不用正则套模式——像"恋恋这是被带着环游深圳了呀"这种没有标点分隔、复述和反应
-        融成一个分句的违规，规则很难稳定命中，这里改用一次极小的专用 LLM 调用做语义
-        判断。调用失败（超时/网络错）直接原样返回 draft，不能让自检的不可用拖垮主回复
-        链路——和 run() 顶层"永远拿到有效 outcome"的兜底哲学一致。
-        """
-        trigger_content = str(getattr(agent_input, "content", "") or "")
-        try:
-            fixed = await self.llm_client.chat(
-                _build_tone_check_messages(trigger_content, draft),
-                model=self.model,
-                temperature=0.0,
-                max_tokens=80,
-                timeout=8.0,
-            )
-        except Exception as exc:
-            logger.warning("[brain] tone check failed, fail-open: %s", exc)
-            return draft
-        return strip_emoji(str(fixed or "").strip())
 
     async def _execute_and_describe(self, call, ctx: BrainContext, outcome: LiveOutcome) -> str:
         """执行单个 tool_call 的副作用并返回喂回模型的 tool 结果文本。
