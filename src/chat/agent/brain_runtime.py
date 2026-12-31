@@ -162,7 +162,7 @@ class BrainRuntime:
         outcome = LiveOutcome()
         try:
             # 草稿原样发出：2026-12 试过在这里加一次 LLM 自检改写（去二段式/卖萌词），
-            # 随 prompt 一起回滚了——见 brain.py 里 _BRAIN_PERSONA 上方的说明。
+            # 2026-12-30 随 prompt 回滚一起去掉了，呆萌人格允许这些词，不要再加回来。
             return await self._run_rounds(agent_input, agent_context, search_allowed, outcome)
         except Exception as exc:  # 顶层兜底，cog 永远拿到有效 outcome
             logger.exception("Brain runtime failed")
